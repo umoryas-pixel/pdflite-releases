@@ -1,7 +1,10 @@
 /* Page organizer: move, delete, rotate and insert pages from the thumbnails.
  *
- * Every change is an operation applied to the working copy of the PDF (V.rotBytes) with
- * pdf-lib, then the document is reopened from those bytes. Markup, OCR results and
+ * Every change is an operation applied to the working copy of the PDF. In the desktop and phone
+ * apps the engine (PDFium) builds the changed copy straight from the files on disk (V.workPath),
+ * so even a book of thousands of pages never has to be loaded into the page. Otherwise, and for
+ * documents with form fields or crops, pdf-lib changes the bytes (V.rotBytes) and the document
+ * is reopened from those bytes. Markup, OCR results and
  * calibrations follow their pages. The list of operations is kept with the unsaved markup and
  * replayed when the file is opened again, until the user saves.
  * Loaded after app.js and uses its globals.
@@ -122,11 +125,91 @@ async function reopenBytes(out, keepPage) {
   if (V.native) { sizes = await inv('pdf_open_bytes', out, { headers: { key: encodeURIComponent(tkey(V.src)) } }); doc = { numPages: sizes.length, native: true }; b = { width: sizes[0][0], height: sizes[0][1] }; }
   else { doc = await pj().getDocument({ data: out.slice() }).promise; const vp = (await doc.getPage(1)).getViewport({ scale: 1 }); b = { width: vp.width, height: vp.height }; }
   if (V.doc && V.doc.destroy) V.doc.destroy();
-  Object.assign(V, { doc, sizes, base: b, rotBytes: out, sel: null, hits: [], hi: -1, selId: null, undo: [], redo: [] });
+  if (V.workPath) inv('drop_made', { path: V.workPath }).catch(() => {});
+  Object.assign(V, { doc, sizes, base: b, rotBytes: out, workPath: null, taken: false, sel: null, hits: [], hi: -1, selId: null, undo: [], redo: [] });
   V.cache.clear();
   $('#pn').textContent = doc.numPages;
   if (V.form) { const vals = V.form.values; await formLoad(out); if (V.form) V.form.values = vals; }
   fitScale(); build(); buildSide(); goTo(Math.min(keepPage || 1, doc.numPages));
+}
+
+/* ---- page edits by the engine ----
+   The pages of the working copy as a list of where each one comes from: a page of the open
+   file ({i}), of another file ({p, i}, or {p, all} for a whole file whose length is not known
+   yet) or a new blank page ({blank: [w, h]}); r is the extra turn in degrees. */
+const pageModel = n => Array.from({ length: n }, (_, i) => ({ i, r: 0 }));
+/* Applies op to the list. False when the engine cannot do it (crop, redaction). */
+function modelApply(m, op) {
+  switch (op.k) {
+    case 'move': {
+      if (op.from < 1 || op.from > m.length || op.to < 1 || op.to > m.length || op.from === op.to) return true;
+      const [e] = m.splice(op.from - 1, 1); m.splice(op.to - 1, 0, e); return true;
+    }
+    case 'del': if (m.length > 1 && op.n >= 1 && op.n <= m.length) m.splice(op.n - 1, 1); return true;
+    case 'rot': { const e = m[op.n - 1]; if (e) e.r += op.deg; return true; }
+    case 'blank': m.splice(op.after, 0, { blank: [op.w || 595.28, op.h || 841.89], r: 0 }); return true;
+    case 'ins': {
+      if (!op.path) return false;
+      m.splice(op.after, 0, ...(op.count > 0 ? Array.from({ length: op.count }, (_, i) => ({ p: op.path, i, r: 0 })) : [{ p: op.path, all: true, r: 0 }]));
+      return true;
+    }
+    default: return false;
+  }
+}
+/* The pdf_make job that builds the list. base: the file the plain entries come from (null: the
+   document the engine has open). */
+function modelJob(m, base, name) {
+  const pieces = [], turns = [];
+  m.forEach((e, k) => {
+    const d = ((e.r % 360) + 360) % 360; if (d) turns.push([k, d]);
+    if (e.blank) { pieces.push({ blank: e.blank }); return; }
+    const p = e.p || base, last = pieces[pieces.length - 1];
+    if (e.all) { pieces.push({ path: p, pages: null }); return; }
+    if (last && !last.blank && last.pages && last.path === p) last.pages.push(e.i); else pieces.push({ path: p, pages: [e.i] });
+  });
+  return { name, pieces, turns };
+}
+/* Can the engine change the pages of the document it has open? Not with form fields (they would
+   be lost). Bookmarks are lost too, so a short document that has them goes through pdf-lib.
+   0: no, 1: yes, 2: yes, but its bookmarks will not be kept. */
+async function engineEdits(n) {
+  try {
+    if ((await inv('pdf_metadata')).Form) return 0;
+    const ol = (await inv('pdf_outline')).length;
+    return !ol ? 1 : n >= 150 ? 2 : 0;
+  } catch (e) { return 0; }
+}
+/* Builds the edited copy with the engine and shows it. Returns false when it cannot. */
+async function pageEditEngine(op, total, keep) {
+  if (!T || !V.native || V.rotBytes || V.pwd || V.form) return false;
+  const m = pageModel(total);
+  if (!modelApply(m, op)) return false;
+  const how = await engineEdits(total);
+  if (!how) return false;
+  const [[out, n]] = await inv('pdf_make', { jobs: [modelJob(m, V.workPath || (V.src._path || null), V.src.name)] });
+  if (op.k === 'ins') op.count = n - total;
+  await reopenPath(out, keep);
+  return how;
+}
+/* Shows the engine's new working copy, and deletes the one it replaces. */
+async function reopenPath(out, keepPage) {
+  const sizes = await inv('pdf_open_path', { path: out, key: tkey(V.src) });
+  const old = V.workPath;
+  Object.assign(V, { doc: { numPages: sizes.length, native: true }, sizes, base: { width: sizes[0][0], height: sizes[0][1] }, rotBytes: null, workPath: out, taken: false, sel: null, hits: [], hi: -1, selId: null, undo: [], redo: [] });
+  if (old && old !== out) inv('drop_made', { path: old }).catch(() => {});
+  V.cache.clear();
+  $('#pn').textContent = sizes.length;
+  fitScale(); build(); buildSide(); goTo(Math.min(keepPage || 1, sizes.length));
+}
+/* Opening a file with page changes not saved yet: the engine builds them again from the file
+   (already open in the engine). Returns the working copy's path, or null to use pdf-lib. */
+async function pageOpsEngine(f, ops, base) {
+  const n = (await inv('pdf_open_path', { path: base, key: tkey(f) })).length;
+  const m = pageModel(n);
+  for (const op of ops) if (!modelApply(m, op) || (op.k === 'ins' && !(op.count > 0))) return null;
+  if (!(await engineEdits(n))) return null;
+  const [[out]] = await inv('pdf_make', { jobs: [modelJob(m, base, f.name)] });
+  return out;
 }
 
 let pageBusy = false;
@@ -134,19 +217,27 @@ async function pageEdit(op, label) {
   if (!V.doc || !V.src || licLocked || pageBusy) return;
   pageBusy = true;
   try {
-    const base = V.rotBytes || await srcBytes(V.src), pdf = await PDFDocument.load(base, { ignoreEncryption: true });
-    if (pdf.isEncrypted) { toast('Password-protected PDFs cannot be changed here', 3500); return; }
-    const total = pdf.getPageCount();
+    const keep = op.k === 'move' ? op.to : op.k === 'del' ? Math.max(1, op.n - 1) : op.k === 'blank' || op.k === 'ins' ? op.after + 1 : op.k === 'crop' ? V.cur : op.n;
+    const total = V.doc.numPages;
     if (op.k === 'del' && total <= 1) { toast('A PDF needs at least one page', 2500); return; }
-    await pageOpApply(pdf, op);
-    if (op.k === 'del') dropUnreachable(pdf); // a deleted page's content must not stay in the file
-    const out = new Uint8Array(await pdf.save({ useObjectStreams: false }));
+    const w = op.k === 'rot' ? pageW(op.n) : 0, h = op.k === 'rot' ? pageH(op.n) : 0;
+    let how = 0;
+    try { how = await pageEditEngine(op, total, keep); }
+    catch (e) { how = 0; }
+    if (!how) {
+      const base = await workBytes(), pdf = await PDFDocument.load(base, { ignoreEncryption: true });
+      if (pdf.isEncrypted) { toast('Password-protected PDFs cannot be changed here', 3500); return; }
+      await pageOpApply(pdf, op);
+      if (op.k === 'del') dropUnreachable(pdf); // a deleted page's content must not stay in the file
+      const out = new Uint8Array(await pdf.save({ useObjectStreams: false }));
+      await reopenBytes(out, keep);
+    }
+    /* markup and OCR words stay on their page, turned with it */
+    if (op.k === 'rot' && Math.abs(op.deg) === 90) { rotAnns(op.n, op.deg, w, h); rotOcr(op.n, op.deg, w, h); paintAnnAll(); }
     remapAfter(op, total);
     V.pageOps = (V.pageOps || []).concat([op]);
-    const keep = op.k === 'move' ? op.to : op.k === 'del' ? Math.max(1, op.n - 1) : op.k === 'blank' || op.k === 'ins' ? op.after + 1 : op.k === 'crop' ? V.cur : op.n;
-    await reopenBytes(out, keep);
-    V.dirty = true; persist(); updateHistoryUi();
-    toast(label + ' · Save to keep it in the PDF', 3000);
+    V.dirty = true; persist(); updateSave(); updateHistoryUi();
+    toast(label + ' · Save to keep it in the PDF' + (how === 2 ? ' (without its bookmarks)' : ''), how === 2 ? 4500 : 3000);
   } catch (e) { toast('Could not change the pages: ' + (e && e.message || e), 4500); }
   finally { pageBusy = false; }
 }

@@ -45,7 +45,7 @@ async function applyRedactions() {
   if (!window.confirm('Redact ' + boxes.length + ' area(s) on ' + pgs.length + ' page(s)?\n\nThe content under the boxes is removed for good. Those pages become pictures, so their other text can no longer be selected or searched until you run "Text from scan".')) return;
   redacting = true; toast('Redacting…', 0);
   try {
-    const base = V.rotBytes || await srcBytes(V.src), pdf = await PDFDocument.load(base, { ignoreEncryption: true });
+    const base = await workBytes(), pdf = await PDFDocument.load(base, { ignoreEncryption: true });
     if (pdf.isEncrypted) throw Error('remove the password first (Tools, Password)');
     const refMap = new Map();
     for (const n of pgs) {

@@ -1,6 +1,20 @@
 const {PDFDocument,PDFName,PDFNumber,PDFRawStream,degrees,StandardFonts,rgb}=PDFLib;
 const T=window.__TAURI__,$=s=>document.querySelector(s);
-const inv=(c,a)=>T.core.invoke(c,a);
+/* Phones and tablets (the Android app and the web app on a phone): no mouse, no keyboard
+   shortcuts, no drag and drop. The same UI adapts through the .touch class (app.css). */
+const TOUCH=matchMedia('(pointer:coarse)').matches&&!matchMedia('(pointer:fine)').matches;
+/* Bytes sent to the app with a command. On Android Tauri cannot read request bodies, so bytes
+   travel inside a message: as base64 text (src-tauri body_bytes decodes it). Elsewhere as they are. */
+const ANDROID=/Android/i.test(navigator.userAgent);
+/* Heavier review tools (drawing comparison, Excel export) are kept to the Windows app */
+const WINDOWS=(!!T&&!ANDROID)||window.__RASM_WINDOWS__===true;
+async function rawBody(b){if(!ANDROID||b==null||typeof b==='string')return b;
+  const u=b instanceof Uint8Array?b:new Uint8Array(b.buffer||b,b.byteOffset||0,b.byteLength);
+  const url=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>no(r.error||Error('Could not read the file data'));r.readAsDataURL(new Blob([u]))});
+  return url.slice(url.indexOf(',')+1)}
+if(TOUCH){document.documentElement.classList.add('touch');const d=document.querySelector('#eOpen b');if(d)d.textContent='Tap to open a PDF'}
+/* options carry headers (file key, password) for commands that take bytes */
+const inv=async(c,a,o)=>T.core.invoke(c,ANDROID&&(a instanceof Uint8Array||a instanceof ArrayBuffer)?await rawBody(a):a,o);
 const base=p=>p.split(/[\\/]/).pop();
 const isPdf=n=>/\.pdf$/i.test(n);
 const kb=n=>n>1048576?(n/1048576).toFixed(1)+' MB':Math.round(n/1024)+' KB';
@@ -84,17 +98,20 @@ function licUI(){
   if(licLocked&&!dlg.open)dlg.showModal()}
 function devId(){let d=localStorage.pl_dev;if(!/^[a-z2-7]{20,}$/.test(d||'')){const a=crypto.getRandomValues(new Uint8Array(16)),A='abcdefghijklmnopqrstuvwxyz234567';d='';for(const x of a)d+=A[x&31]+A[(x>>3)&31];localStorage.pl_dev=d=d.slice(0,26)}return d}
 /* Pay -> the app activates itself: it asks the payment server whether this installation has paid */
-let actTimer=0,actTries=0;
-function licAccept(key){const p=licParse(key);if(p.err)return false;localStorage.pl_k=key.replace(/\s+/g,'');localStorage.removeItem('pl_wait');stopWait();licUI();$('#dLic').open&&$('#dLic').close();toast('License activated. Thank you!',5000);return true}
+let actTimer=0,actTries=0,activationPending=false;
+function licAccept(key){const p=licParse(key);if(p.err||(p.exp&&Math.floor(licNow().now/DAY)>p.exp))return false;localStorage.pl_k=key.replace(/\s+/g,'');localStorage.removeItem('pl_wait');stopWait();licUI();$('#dLic').open&&$('#dLic').close();toast('License activated. Thank you!',5000);return true}
 async function licCheck(){
   if(!/^https:\/\//.test(LIC.API)||/YOUR-NAME/.test(LIC.API)||licStatus().state==='licensed')return false;
-  try{const r=await fetch(LIC.API+'/api/activate?device='+devId(),{cache:'no-store'});if(!r.ok)return false;const j=await r.json();return !!(j&&j.key&&licAccept(j.key))}catch(e){return false}}
+  if(activationPending)return false;
+  activationPending=true;
+  try{const r=await fetch(LIC.API+'/api/activate?device='+devId(),{cache:'no-store',signal:AbortSignal.timeout(15000)});if(!r.ok)return false;const j=await r.json();return !!(j&&j.key&&licAccept(j.key))}catch(e){return false}finally{activationPending=false}}
 function stopWait(){clearInterval(actTimer);actTimer=0;const w=$('#lWait');if(w)w.hidden=true}
 function startWait(){localStorage.pl_wait=Date.now();actTries=0;clearInterval(actTimer);const w=$('#lWait');if(w)w.hidden=false;
   actTimer=setInterval(async()=>{if(++actTries>450||await licCheck())stopWait()},4000)}
 async function licBuy(){
   const base=LIC.BUY_URL,e=$('#lErr');if(!/^https:\/\//.test(base)||/YOUR-SITE/.test(base)){e.textContent='The buy link is not set up yet.';return}
   const u=base+'?d='+devId()+'#buy';e.textContent='';startWait();
+  if(!T){const link=document.createElement('a');link.href=u;link.target='_blank';link.rel='noopener noreferrer';link.textContent=LANG==='ar'?'فتح صفحة الدفع':'Open checkout';e.replaceChildren(link);link.click();return}
   try{if(T.opener&&T.opener.openUrl){await T.opener.openUrl(u);return}}catch(x){}
   try{await navigator.clipboard.writeText(u);e.style.color='';e.textContent='Link copied. Paste it into your browser to buy: '+u}catch(x){e.textContent='Open this link to buy: '+u}}
 $('#bLic').onclick=()=>{licUI();if(!$('#dLic').open)$('#dLic').showModal()};
@@ -104,66 +121,115 @@ $('#lBuy').onclick=licBuy;
 $('#lAct').onclick=()=>{const e=$('#lErr');e.style.color='#dc2626';const k=$('#lKey').value,p=licParse(k);
   if(p.err){e.textContent=p.err;return}
   if(p.exp&&Math.floor(licNow().now/DAY)>p.exp){e.textContent='This license key has expired.';return}
-  localStorage.pl_k=k.replace(/\s+/g,'');e.textContent='';$('#lKey').value='';licUI();$('#dLic').close();toast('License activated. Thank you!',3500)};
+  e.textContent='';$('#lKey').value='';licAccept(k)};
 $('#lOff').onclick=()=>{localStorage.removeItem('pl_k');licUI()};
 licUI();setInterval(licUI,6e5);addEventListener('focus',licUI);
 setTimeout(()=>{if(licStatus().state!=='licensed'){if(localStorage.pl_dev)licCheck();if(+localStorage.pl_wait>Date.now()-864e5&&!actTimer)startWait()}},4000);
 addEventListener('focus',()=>{if(+localStorage.pl_wait>Date.now()-864e5&&licStatus().state!=='licensed')licCheck()});
-const NEWS={'0.7.5':['Zoom now stays on the spot under your pointer instead of sliding away toward the edge of the page.'],'0.7.4':['Zooming with Ctrl+scroll no longer flashes or blanks the drawing: the old picture stays on screen until the sharp one is ready.'],'0.7.3':['Text selection and highlighting now follow the rows of tables and spreadsheets, and the selection stays aligned while you zoom.'],'0.7.2':['The new Rasm icon now shows everywhere: the app, the installer, the website and your phone home screen.'],'0.7.1':['Sizes are now numbers, and you can change the size of a mark after drawing it: select it, then set the number. Colour works the same way.'],'0.7.0':['PDF Lite is now Rasm: new name, new icon, clearer text, and a worldwide card checkout. Pay and the app activates itself.'],'0.6.1':['No more license keys to type: after you pay, Rasm activates itself within seconds.'],'0.6.0':['Buy online: the Buy button now opens the Rasm website, where you pay with mada, Apple Pay or card and get your license key instantly.'],'0.5.3':['A small, quiet notice tells you when a new version is available. It appears at most once a day, never over your work, and you can choose Later or Skip this version.'],'0.5.2':['Text selection and highlights now follow the text lines neatly, with no stray wide bands on documents with unusual fonts.'],'0.5.1':['The Tools window now shows its tabs in a neat grid instead of a scrolling row.'],'0.5.0':['Arabic interface: switch between English and العربية from the page-size menu (the Fit button). It opens in Arabic automatically on Arabic computers.'],'0.4.0':['Tabs: open several PDFs in one window and switch between them. Ctrl+Tab changes tab, Ctrl+W closes one.','OCR: read text from scanned pages (English and Arabic) so you can search and copy it. Tools, then OCR.'],'0.3.0':['Save (Ctrl+S) writes your markup and changes into the PDF. Save as (Ctrl+Shift+S) makes a copy.','Night mode for pages and Full screen, both in the Fit menu. F11 toggles full screen.','Move around a page by holding Space and dragging, or with the middle mouse button. Home and End jump to the first and last page.','New tools: save PDF pages as pictures (ZIP), and add page numbers and a watermark.'],'0.2.5':['Opening another PDF now opens it in its own window, so you can keep several open side by side.','Zooming in keeps text and lines sharp at any zoom level.'],'0.2.4':['Merge now repairs PDFs with an unusual structure instead of failing.'],'0.2.3':['Rasm now also runs on phones and tablets (Android and iPhone) as an installable web app.','Draw and mark up with your finger on touchscreens.'],'0.2.2':['Smoother pinch and trackpad zoom: the page follows your fingers, then sharpens.','Rotate left and Rotate right buttons in the header turn the page you are on straight away. Your markup turns with it.','Fixed: exporting the markup list to a spreadsheet now saves correctly.'],'0.2.1':['Smoother pinch and trackpad zoom: the page follows your fingers, then sharpens.','Rotate left and Rotate right buttons in the header turn the page you are on straight away. Your markup turns with it.','Fixed: exporting the markup list to a spreadsheet now saves correctly.'],'0.2.0':['Print your PDFs, with or without your markup (Print button or Ctrl+P).','Markups panel in the sidebar: every highlight, note, shape, measurement and stamp in one list, with filters.','Export the markup list to a spreadsheet that opens in Excel.','New Count tool for counting items on drawings (Measure, then Count, or press N).','Turn photos into a PDF in Tools, then Images. Phone photos come out the right way up.'],'0.1.1':['Underline and strikethrough tools. Click Highlight again to switch (keys H, U, S).','Rotate and Delete pages added to Tools.','PDFs reopen on the page and zoom where you left off.','Keyboard shortcuts for every tool. Press ? to see them.','Safer zooming on very large pages.']};
+const NEWS={'0.9.0':['My Library: your PDFs as books with covers, the page you stopped on, and which ones you have finished.','Compare two drawings to see what changed, measure perimeters, and export your markups and measurements to Excel.','Very large PDFs open faster: zoom, search, page edits and saving markup are done by the engine without loading the whole file.','A new update window shows the progress of the download and opens by itself when a newer version is out.','Safety fixes: saves that really save, Recent files survive splits, and markup can be recovered after a crash.'],'0.7.5':['Zoom now stays on the spot under your pointer instead of sliding away toward the edge of the page.'],'0.7.4':['Zooming with Ctrl+scroll no longer flashes or blanks the drawing: the old picture stays on screen until the sharp one is ready.'],'0.7.3':['Text selection and highlighting now follow the rows of tables and spreadsheets, and the selection stays aligned while you zoom.'],'0.7.2':['The new Rasm icon now shows everywhere: the app, the installer, the website and your phone home screen.'],'0.7.1':['Sizes are now numbers, and you can change the size of a mark after drawing it: select it, then set the number. Colour works the same way.'],'0.7.0':['PDF Lite is now Rasm: new name, new icon, clearer text, and a worldwide card checkout. Pay and the app activates itself.'],'0.6.1':['No more license keys to type: after you pay, Rasm activates itself within seconds.'],'0.6.0':['Buy online: the Buy button now opens the Rasm website, where you pay with mada, Apple Pay or card and get your license key instantly.'],'0.5.3':['A small, quiet notice tells you when a new version is available. It appears at most once a day, never over your work, and you can choose Later or Skip this version.'],'0.5.2':['Text selection and highlights now follow the text lines neatly, with no stray wide bands on documents with unusual fonts.'],'0.5.1':['The Tools window now shows its tabs in a neat grid instead of a scrolling row.'],'0.5.0':['Arabic interface: switch between English and العربية from the page-size menu (the Fit button). It opens in Arabic automatically on Arabic computers.'],'0.4.0':['Tabs: open several PDFs in one window and switch between them. Ctrl+Tab changes tab, Ctrl+W closes one.','OCR: read text from scanned pages (English and Arabic) so you can search and copy it. Tools, then OCR.'],'0.3.0':['Save (Ctrl+S) writes your markup and changes into the PDF. Save as (Ctrl+Shift+S) makes a copy.','Night mode for pages and Full screen, both in the Fit menu. F11 toggles full screen.','Move around a page by holding Space and dragging, or with the middle mouse button. Home and End jump to the first and last page.','New tools: save PDF pages as pictures (ZIP), and add page numbers and a watermark.'],'0.2.5':['Opening another PDF now opens it in its own window, so you can keep several open side by side.','Zooming in keeps text and lines sharp at any zoom level.'],'0.2.4':['Merge now repairs PDFs with an unusual structure instead of failing.'],'0.2.3':['Rasm now also runs on phones and tablets (Android and iPhone) as an installable web app.','Draw and mark up with your finger on touchscreens.'],'0.2.2':['Smoother pinch and trackpad zoom: the page follows your fingers, then sharpens.','Rotate left and Rotate right buttons in the header turn the page you are on straight away. Your markup turns with it.','Fixed: exporting the markup list to a spreadsheet now saves correctly.'],'0.2.1':['Smoother pinch and trackpad zoom: the page follows your fingers, then sharpens.','Rotate left and Rotate right buttons in the header turn the page you are on straight away. Your markup turns with it.','Fixed: exporting the markup list to a spreadsheet now saves correctly.'],'0.2.0':['Print your PDFs, with or without your markup (Print button or Ctrl+P).','Markups panel in the sidebar: every highlight, note, shape, measurement and stamp in one list, with filters.','Export the markup list to a spreadsheet that opens in Excel.','New Count tool for counting items on drawings (Measure, then Count, or press N).','Turn photos into a PDF in Tools, then Images. Phone photos come out the right way up.'],'0.1.1':['Underline and strikethrough tools. Click Highlight again to switch (keys H, U, S).','Rotate and Delete pages added to Tools.','PDFs reopen on the page and zoom where you left off.','Keyboard shortcuts for every tool. Press ? to see them.','Safer zooming on very large pages.']};
 (async()=>{try{const v=await T.app.getVersion(),last=localStorage.lastver;localStorage.lastver=v;
   if(v!==last&&!FIRST_RUN&&NEWS[v]&&!licLocked){$('#nVer').textContent=v;$('#nList').innerHTML=NEWS[v].map(x=>'<li>'+esc(x)+'</li>').join('');$('#dNew').showModal()}}catch(e){}})();
 $('#nOk').onclick=()=>$('#dNew').close();
 
 /* ---------- auto update (checks the public releases page, installs signed updates) ---------- */
 let updBusy=false;
+/* Android test builds: the same flow, with the newest android-test build on the releases page.
+   Android's installer asks the user to confirm and checks the signature. */
+const phoneUpd=T&&!T.updater&&TOUCH?{check:async()=>{const r=await inv('phone_update_check');if(!r||!r.url)return null;
+  return{version:'build '+r.build,size:r.size||0,cancel:()=>inv('phone_update_cancel'),async downloadAndInstall(cb){
+    cb({event:'Started',data:{contentLength:r.size||0}});let last=0,run=true;
+    /* the download runs in Android code; its progress is read a few times a second */
+    (async()=>{while(run){await new Promise(z=>setTimeout(z,250));if(!run)break;
+      try{const p=await inv('phone_update_progress');if(run&&p&&p.got>last){cb({event:'Progress',data:{chunkLength:p.got-last,contentLength:p.total||0}});last=p.got}}catch(e){}}})();
+    try{await inv('phone_update_install',{url:r.url})}finally{run=false}
+    cb({event:'Finished'})}}}}:null;
+/* The update window: what is new, then a progress bar while it downloads, then what to do next. */
+const MB=b=>(b/1048576).toFixed(b<10485760?1:0);
+function updUi(st,o={}){const d=$('#dUpd');d.dataset.st=st;
+  const T_={offer:'Update available',down:'Downloading update…',ready:'Ready to install',install:'Installing update…',err:'The update did not finish'};
+  $('#upT').textContent=T_[st];
+  if(o.ver!=null)$('#upV').textContent='Version '+o.ver;
+  const msg={offer:'It takes a minute and keeps your settings, books and markup.',down:'You can keep reading while it downloads.',ready:'Tap Install on the screen Android shows. Rasm opens again with the new version.',install:'Rasm will restart by itself.'}[st];
+  $('#upMsg').textContent=st==='err'?(o.err||'Something went wrong. Please try again.'):msg;
+  $('#upBar').hidden=!(st==='down'||st==='ready'||st==='install');
+  $('#upGo').hidden=!(st==='offer'||st==='err');$('#upGo').textContent=st==='err'?'Try again':'Update now';
+  $('#upLater').hidden=!(st==='offer'||st==='err');$('#upLater').textContent=st==='err'?'Close':'Later';
+  $('#upSkip').hidden=st!=='offer'||!o.skip;
+  $('#upCancel').hidden=!(st==='down'&&o.cancel);
+  $('#upOk').hidden=st!=='ready';
+  if(st==='ready'){$('#upFill').style.width='100%';$('#upPct').textContent='100%'}}
+function updProg(got,tot){const f=$('#upFill'),p=$('#upPct'),z=$('#upSz');
+  if(tot>0){const r=Math.min(1,got/tot);f.style.width=(r*100).toFixed(1)+'%';f.classList.remove('ind');p.textContent=Math.round(r*100)+'%';z.textContent=MB(got)+' / '+MB(tot)+' MB'}
+  else{f.classList.add('ind');f.style.width='';p.textContent='';z.textContent=got?MB(got)+' MB':''}}
+let updCur=null;
+function openUpd(u,opts={}){updCur=u;const d=$('#dUpd');
+  if(!updBusy){updUi('offer',{ver:u.version,skip:opts.skip});if(u.size)$('#upV').textContent='Version '+u.version+' · '+MB(u.size)+' MB'}
+  if(!d.open)d.showModal();
+  $('#upGo').onclick=()=>startUpd(u);
+  $('#upLater').onclick=()=>{d.close();if(opts.later)opts.later()};
+  $('#upSkip').onclick=()=>{d.close();if(opts.skip)opts.skip()};
+  $('#upOk').onclick=()=>d.close();
+  $('#upCancel').onclick=async()=>{$('#upCancel').disabled=true;try{await u.cancel()}catch(e){}}}
+$('#dUpd').addEventListener('cancel',e=>{if(updBusy)e.preventDefault()});
+async function startUpd(u){
+  if(updBusy)return;
+  if(T.updater&&V.dirty&&!window.confirm('You have unsaved markup. Install the update anyway? Rasm will close.'))return;
+  flushMarks();updBusy=true;let tot=u.size||0,got=0;
+  $('#upCancel').disabled=false;updUi('down',{cancel:!!u.cancel});updProg(0,tot);
+  try{await u.downloadAndInstall(ev=>{
+      if(ev.event==='Started'){tot=ev.data.contentLength||tot;updProg(got,tot)}
+      else if(ev.event==='Progress'){got+=ev.data.chunkLength;if(ev.data.contentLength)tot=ev.data.contentLength;updProg(got,tot)}
+      else if(ev.event==='Finished'){updProg(tot||got,tot||got);updUi(phoneUpd?'ready':'install')}});
+    updBusy=false}
+  catch(e){updBusy=false;const s=errMsg(e);
+    if(/cancelled/i.test(s)){$('#dUpd').close();toast('Update cancelled',2500);return}
+    updUi('err',{err:phoneUpd?s:'The update could not be installed. Try again later.'})}}
 async function checkUpdate(manual){
-  const um=$('#uMsg'),say=t=>{if(manual&&um)um.textContent=t};
-  if(!T||!T.updater){say('(available in the installed app)');return}
+  const um=$('#uMsg'),say=t=>{if(manual&&um)um.textContent=t},UP=T&&(T.updater||phoneUpd);
+  if(!UP){say('(available in the installed app)');return}
+  if(updBusy){if(updCur)openUpd(updCur);return true}
   say('Checking…');
   try{
-    const u=await T.updater.check();
-    if(!u){say('You have the latest version.');return}
+    const u=await UP.check();
+    if(!u){say('You have the latest version.');return true}
     say('Version '+u.version+' is available.');
-    const go=async()=>{
-      if(updBusy)return;
-      if(V.dirty&&!window.confirm('You have unsaved markup. Install the update anyway? Rasm will close.'))return;
-      updBusy=true;let tot=0,got=0;toast('Downloading update…',0);
-      try{await u.downloadAndInstall(ev=>{
-        if(ev.event==='Started')tot=ev.data.contentLength||0;
-        else if(ev.event==='Progress'){got+=ev.data.chunkLength;if(tot)toast('Downloading update… '+Math.round(got/tot*100)+'%',0)}
-        else if(ev.event==='Finished')toast('Installing. Rasm will restart.',0)})}
-      catch(e){updBusy=false;toast('The update could not be installed. Try again later.',5000)}};
-    if($('#dLic').open){um.innerHTML='';const b=document.createElement('button');b.textContent='Install version '+u.version;b.style.marginLeft='6px';b.onclick=go;um.append(b)}
-    else if(manual)toast('Version '+u.version+' is available',30000,{label:'Update now',fn:go});
-    else showUpdCard(u,go);
-  }catch(e){say('Could not check for updates.')}}
+    if(manual){if($('#dLic').open)$('#dLic').close();openUpd(u)}
+    else showUpdCard(u);
+    return true
+  }catch(e){say('Could not check for updates.');return false}}
 $('#lUpd').onclick=e=>{e.preventDefault();checkUpdate(true)};
-(async()=>{try{$('#vNum').textContent='Version '+await T.app.getVersion()}catch(e){$('#vNum').textContent=''}})();
-/* Gentle update notice: one small card, at most once per session, never over a dialog or mid-drawing.
-   Ignored -> asks again after 1 day. "Later" -> 3 days. "Skip this version" -> not again for that version. */
-let updShown=false;
-function showUpdCard(u,go){
+/* the version, and on Android the test build number, which changes with every build */
+(async()=>{try{const v=await T.app.getVersion();let b=0;if(phoneUpd)try{b=await inv('phone_build')}catch(e){}
+  $('#vNum').textContent='Version '+v+(b?' · build '+b:'')}catch(e){$('#vNum').textContent=''}})();
+/* The update window opens by itself whenever a newer version is found: once per version while
+   Rasm runs, never over another dialog or mid-drawing (it waits for that to end).
+   Closed or "Later" -> again after an hour. "Skip this version" -> not again for that version. */
+const updShown=new Map();
+function showUpdCard(u){
   const KEY='pl_upd',get=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){return{}}},set=o=>{try{localStorage.setItem(KEY,JSON.stringify(Object.assign(get(),o)))}catch(e){}};
-  const st=get();if(updShown||st.skip===u.version||Date.now()<(st.until||0))return;
+  const st=get();if(Date.now()-(updShown.get(u.version)||0)<3600e3||st.skip===u.version||(st.later===u.version&&Date.now()<(st.until||0)))return;
   const busy=()=>document.querySelector('dialog[open]')||V.op||V.draft||(document.activeElement&&/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName));
   const tryShow=()=>{
-    if(updShown)return;if(busy()){setTimeout(tryShow,2*60e3);return}
-    updShown=true;set({until:Date.now()+864e5});
-    const c=$('#updCard');$('#ucT').textContent='Version '+u.version+' is available';c.hidden=false;
-    let hideT=setTimeout(()=>{c.hidden=true},30000);
-    const done=()=>{clearTimeout(hideT);c.hidden=true};
-    $('#ucGo').onclick=()=>{done();go()};
-    $('#ucLater').onclick=()=>{done();set({until:Date.now()+3*864e5})};
-    $('#ucSkip').onclick=()=>{done();set({skip:u.version})};
-    $('#ucX').onclick=done};
+    if(Date.now()-(updShown.get(u.version)||0)<3600e3||updBusy||$('#dUpd').open)return;if(busy()){setTimeout(tryShow,15e3);return}
+    updShown.set(u.version,Date.now());
+    openUpd(u,{later:()=>set({later:u.version,until:Date.now()+3600e3}),skip:()=>set({skip:u.version})})};
   tryShow()}
 window.showUpdCard=showUpdCard;
-if(T&&T.updater){setTimeout(()=>checkUpdate(false),20000);setInterval(()=>checkUpdate(false),12*3600e3)}
+/* Checks by itself: right after start, every hour on a phone (12 on Windows), and on a phone each
+   time Rasm comes back to the front or the phone gets online again (Android keeps apps running,
+   so a real start is rare). A check that fails (no internet yet) is tried again a minute later. */
+let updLast=0,updFails=0;
+async function autoUpd(){if(updBusy||Date.now()-updLast<2*60e3)return;updLast=Date.now();
+  const ok=await checkUpdate(false);
+  if(ok===false){updLast=0;if(++updFails<=10)setTimeout(autoUpd,60e3)}else updFails=0}
+if(T&&(T.updater||phoneUpd)){setTimeout(autoUpd,phoneUpd?2000:20000);setInterval(autoUpd,(phoneUpd?1:12)*3600e3);
+  if(phoneUpd){document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(autoUpd,1000)});
+    addEventListener('focus',()=>setTimeout(autoUpd,1000));addEventListener('online',()=>setTimeout(autoUpd,3000))}}
 
 /* ---------- phone / tablet: install as an app + draw with a finger ---------- */
 if(!T&&/^https?:$/.test(location.protocol)){
   const h=document.head,l=(r,hr)=>{const e=document.createElement('link');e.rel=r;e.href=hr;h.appendChild(e)},m=(n,c)=>{const e=document.createElement('meta');e.name=n;e.content=c;h.appendChild(e)};
-  l('manifest','manifest.webmanifest');l('apple-touch-icon','icons/apple-touch-icon.png');m('theme-color','#ffffff');m('apple-mobile-web-app-capable','yes');m('mobile-web-app-capable','yes');m('apple-mobile-web-app-title','Rasm');
+  l('icon','icons/icon-192.png');l('manifest','manifest.webmanifest');l('apple-touch-icon','icons/apple-touch-icon.png');m('theme-color','#ffffff');m('apple-mobile-web-app-capable','yes');m('mobile-web-app-capable','yes');m('apple-mobile-web-app-title','Rasm');
   if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 }
 (function(){const v=$('#viewer');let on=false,tg=null;
@@ -178,25 +244,33 @@ async function openDoc(f,pwd,opts){
   if(licLocked)return false;
   toast('Opening…',0);
   try{
-    let sizes=null,doc,b,rb=null,imp=null,stored=undefined,pops=[];const rm=rotMap(f),key=tkey(f);
+    let sizes=null,doc,b,rb=null,wp=null,tw=null,imp=null,stored=undefined,pops=[];const rm=rotMap(f),key=tkey(f);
     /* switching back to a tab: the engine usually still has the document open */
-    if(opts&&opts.reuse&&T&&!V.noNative){try{sizes=await inv('pdf_activate',{key})}catch(e){sizes=null}if(sizes)rb=opts.rb||null}
+    if(opts&&opts.reuse&&T&&!V.noNative){try{sizes=await inv('pdf_activate',{key})}catch(e){sizes=null}if(sizes){rb=opts.rb||null;wp=opts.wp||null;if(opts.tk)tw=wp}}
     if(!sizes){
       if(opts&&opts.rb)rb=opts.rb;
+      else if(opts&&opts.wp){wp=opts.wp;if(opts.tk)tw=wp}
       else{
         stored=await mkRead(f);
         /* markup saved by Rasm comes back as editable marks, and leaves what the engine draws */
         try{imp=await importMarks(f)}catch(e){imp=null}
-        if(imp)rb=imp.bytes;
-        if(Object.keys(rm).length){try{rb=await applyRot(rb||await srcBytes(f),rm)}catch(e){}}
-        /* page moves, deletions and insertions not saved yet */
-        if(stored&&stored.pages&&stored.pages.length){try{rb=await pageOpsReplay(rb||await srcBytes(f),stored.pages)||rb;pops=stored.pages}catch(e){toast('Could not restore your page changes: '+e.message,4000);stored=null}}
+        /* (the app takes them out with the engine, into a copy of the file the page never reads) */
+        if(imp){if(imp.bytes)rb=imp.bytes;else tw=wp=imp.path}
+        const cur=async()=>rb||(wp?new Uint8Array(await inv('read_file',{path:wp})):await srcBytes(f));
+        if(Object.keys(rm).length){try{rb=await applyRot(await cur(),rm)}catch(e){}}
+        /* page moves, deletions and insertions not saved yet; big files: the engine builds them
+           again from the file on disk */
+        const ops=stored&&stored.pages&&stored.pages.length?stored.pages:null;let redone=false;
+        if(ops&&!rb&&T&&!V.noNative&&f._path&&!pwd){try{const w=await pageOpsEngine(f,ops,wp||f._path);if(w){wp=w;pops=ops;redone=true}}catch(e){}}
+        if(ops&&!redone){try{rb=await pageOpsReplay(await cur(),ops)||rb;pops=ops}catch(e){toast('Could not restore your page changes: '+e.message,4000);stored=null}}
+        if(rb&&tw){inv('drop_made',{path:tw}).catch(()=>{});tw=wp=null}
       }
     }
     if(T&&!V.noNative){
       const kh=encodeURIComponent(key);
       if(sizes){}
       else if(rb){sizes=await inv('pdf_open_bytes',rb,{headers:{key:kh}})}
+      else if(wp){sizes=await inv('pdf_open_path',{path:wp,key})}
       else if(f._path){sizes=await inv('pdf_open_path',{path:f._path,password:pwd||null,key})}
       else{const bytes=new Uint8Array(await f.arrayBuffer()),headers=pwd?{password:encodeURIComponent(pwd),key:kh}:{key:kh};sizes=await inv('pdf_open_bytes',bytes,{headers})}
       doc={numPages:sizes.length,native:true};b={width:sizes[0][0],height:sizes[0][1]};
@@ -206,10 +280,10 @@ async function openDoc(f,pwd,opts){
       const vp=(await doc.getPage(1)).getViewport({scale:1});b={width:vp.width,height:vp.height};
     }
     if(V.doc&&V.doc.destroy)V.doc.destroy();
-    Object.assign(V,{ocr:null,pwd:pwd||null,rotBytes:rb,doc,native:!!sizes,sizes,base:b,fit:true,fitMode:'w',sel:null,hits:[],hi:-1,cur:1});V.cache.clear();
+    Object.assign(V,{ocr:null,pwd:pwd||null,rotBytes:rb,workPath:wp,taken:!!tw&&wp===tw&&!rb,doc,native:!!sizes,sizes,base:b,fit:true,fitMode:'w',sel:null,hits:[],hi:-1,cur:1});V.cache.clear();pendingText.clear();
     $('#title').textContent=f.name;document.title=f.name+' - Rasm';$('#pn').textContent=doc.numPages;
     $('#fc').textContent='';$('#q').value='';
-    V.pageOps=pops;document.body.classList.add('has');await loadMarks(f,imp,stored);await formInit(f,rb);const rp=getRp(f);fitScale();build();restoreRp(rp);buildSide();remember(f);setTool('select');updateSave();updateHistoryUi();toast('');ocrLoad(f);return true;
+    V.pageOps=pops;document.body.classList.add('has');document.body.classList.remove('home');$('#bLib').classList.remove('on');await loadMarks(f,imp,stored);await formInit(f,rb);const rp=getRp(f);fitScale();build();restoreRp(rp);buildSide();remember(f);setTool('select');updateSave();updateHistoryUi();toast('');ocrLoad(f);return true;
   }catch(e){
     const s=String(e&&e.message||e);
     if(T&&!V.noNative&&s.includes('pdfium not found')){V.noNative=true;return openDoc(f,pwd,opts)}
@@ -222,7 +296,8 @@ async function openDoc(f,pwd,opts){
 }
 let rpT;
 function getRp(f){try{return f&&f._path?JSON.parse(localStorage.getItem('rp:'+f._path)||'null'):null}catch(e){return null}}
-function saveRp(){if(!V.doc||!V.src||!V.src._path)return;clearTimeout(rpT);rpT=setTimeout(()=>{try{localStorage.setItem('rp:'+V.src._path,JSON.stringify({p:V.cur,m:V.fit?V.fitMode:(V.fitMode||'c'),s:V.scale}))}catch(e){}},700)}
+function saveRp(){if(!V.doc||!V.src||!V.src._path)return;clearTimeout(rpT);rpT=setTimeout(()=>{try{const v=JSON.stringify({p:V.cur,m:V.fit?V.fitMode:(V.fitMode||'c'),s:V.scale}),b=LIB&&libOf(V.src._path);
+  localStorage.setItem('rp:'+V.src._path,v);if(b&&b.p!==V.src._path)localStorage.setItem('rp:'+b.p,v)}catch(e){}libSeen()},700)}
 function restoreRp(r){if(!r)return;try{
   if(r.m==='p'||r.m==='a4'||r.m==='1')setFit(r.m);
   else if(r.m==='c'&&r.s>=.2&&r.s<=6){V.fit=false;V.fitMode=null;V.scale=r.s;fitScale();build()}
@@ -249,7 +324,8 @@ async function draw(d){
   try{
     if(doc.native){
       const w=V.sizes[n-1][0]*sc,h=V.sizes[n-1][1]*sc,dpr=Math.min(window.devicePixelRatio||1,2);
-      const buf=await inv('pdf_render',{page:n-1,width:Math.min(Math.round(w*dpr),4096),prio:1,raw:true});
+      const px=Math.min(Math.round(w*dpr),4096,Math.round(Math.sqrt(16e6*w/h)));
+      const buf=await inv('pdf_render',{page:n-1,width:px,prio:1,raw:true});
       if(doc!==V.doc||sc!==V.scale||!d.isConnected||!d._vis){d._r=0;return}
       const bmp=await rawBitmap(buf);
       const c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;c.style.width=w+'px';c.style.height=h+'px';
@@ -268,12 +344,12 @@ async function draw(d){
 /* sharp zoom: when a page needs more pixels than one canvas can hold, redraw only the part you are looking at at full detail */
 let hiT=0,hiTok=0,pjDoc=null,pjFor=null;
 const clearHi=d=>d.querySelectorAll('.hr').forEach(x=>{x.width=x.height=0;x.remove()});
-function lowRes(r,dpr){return V.native?r.width*dpr>4000:r.width*r.height*dpr*dpr>16e6}
+function lowRes(r,dpr){return (V.native&&r.width*dpr>4000)||r.width*r.height*dpr*dpr>16e6}
 function schedHi(){clearTimeout(hiT);hiT=setTimeout(hiRender,140)}
 async function hiDoc(){
   if(!V.native)return V.doc;if(pjDoc&&pjFor===V.doc)return pjDoc;
   if(pjDoc&&pjDoc.destroy)pjDoc.destroy();pjDoc=null;
-  const bytes=V.rotBytes||await srcBytes(V.src);pjDoc=await pj().getDocument({data:bytes.slice(),password:V.pwd||undefined}).promise;pjFor=V.doc;return pjDoc}
+  const bytes=await workBytes();pjDoc=await pj().getDocument({data:bytes.slice(),password:V.pwd||undefined}).promise;pjFor=V.doc;return pjDoc}
 async function hiRender(){
   if(!V.doc||GZ)return;const v=$('#viewer'),R=v.getBoundingClientRect(),dpr=window.devicePixelRatio||1,sc=V.scale,tok=++hiTok,need=[];
   for(const d of pages()){const r=d.getBoundingClientRect();
@@ -282,6 +358,18 @@ async function hiRender(){
     if(x1>x&&y1>y)need.push([d,x,y,x1-x,y1-y])}
   if(!need.length)return;
   try{
+    /* the engine draws just the part in view, from the file (no copy of the document in the page) */
+    if(V.native){
+      for(const[d,x,y,w,h]of need){
+        let k=dpr;if(w*h*k*k>16e6)k=Math.sqrt(16e6/(w*h));
+        const buf=await inv('pdf_tile',{page:+d.dataset.n-1,scale:sc*k,x:Math.floor(x*k),y:Math.floor(y*k),w:Math.ceil(w*k),h:Math.ceil(h*k)});
+        if(tok!==hiTok||sc!==V.scale||!d.isConnected)return;
+        const bmp=await rawBitmap(buf),c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;c.className='hr';
+        c.style.cssText='position:absolute;left:'+(Math.floor(x*k)/k)+'px;top:'+(Math.floor(y*k)/k)+'px;width:'+(bmp.width/k)+'px;height:'+(bmp.height/k)+'px;z-index:1;pointer-events:none';
+        c.getContext('2d',{alpha:false}).drawImage(bmp,0,0);bmp.close();clearHi(d);d.appendChild(c);
+      }
+      return;
+    }
     const doc=await hiDoc();if(!doc||tok!==hiTok)return;
     for(const[d,x,y,w,h]of need){
       let k=dpr;if(w*h*k*k>16e6)k=Math.sqrt(16e6/(w*h));
@@ -379,7 +467,7 @@ async function hlText(a){
     if(a.rects.some(r=>cx>=r[0]&&cx<=r[2]&&cy>=r[1]&&cy<=r[3])){if(prev>=0&&i-prev>1)s+=' ';s+=c[0];prev=i}}
   return s.replace(/\s+/g,' ').trim()}
 function measLabel(a){const k=calFor(a.p),pts=a.pts||[];if(!k)return'Scale not set';
-  if(a.kind==='area')return pts.length>2?fmtNum(polyArea(pts)*k.k*k.k)+' '+k.unit+'²':'';
+  if(a.kind==='area')return pts.length>2?areaDimensions(pts,k):'';
   return pts.length>1?fmtNum(dist(pts[0],pts[1])*k.k)+' '+k.unit:''}
 async function mkContent(a){
   switch(a.type){
@@ -394,11 +482,11 @@ async function hlBuild(){
   const box=$('#hls'),doc=V.doc;if(!doc)return;
   const all=await mkRows();if(!all||doc!==V.doc)return;
   const rows=hlF==='all'?all:all.filter(r=>r.g===hlF),keep=box.scrollTop;box._rows=rows;
-  const item=r=>'<div class="hi" data-id="'+r.a.id+'"><i style="background:'+esc(r.a.c||'#888')+'"></i><div class="tx"><b class="k">'+esc(r.k)+'</b>'+esc(r.t)+'</div><span class="pn">p. '+r.a.p+'</span><button class="x" title="Delete">✕</button></div>';
+  const item=r=>'<div class="hi" data-id="'+esc(r.a.id)+'"><i style="background:'+esc(r.a.c||'#888')+'"></i><div class="tx"><b class="k">'+esc(r.k)+'</b>'+esc(r.t)+'</div><span class="pn">p. '+esc(r.a.p)+'</span><button class="x" title="Delete">✕</button></div>';
   const has=g=>all.some(r=>r.g===g);
   let h='<div class="hh"><select id="hF" title="Show">'+Object.keys(MKG).filter(k=>k==='all'||k===hlF||has(k)).map(k=>'<option value="'+k+'"'+(k===hlF?' selected':'')+'>'+MKG[k]+'</option>').join('')+'</select>'
     +'<button id="hSort" title="Change order">'+{page:'By page',type:'By type',color:'By colour'}[hlSort]+'</button></div>'
-    +'<div class="hh"><span>'+rows.length+(rows.length===1?' item':' items')+'</span><button id="hCopy" title="Copy the text of these items">Copy</button><button id="hCsv" title="Save this list as a spreadsheet (opens in Excel)">Export</button></div>';
+    +'<div class="hh"><span>'+rows.length+(rows.length===1?' item':' items')+'</span><button id="hCopy" title="Copy the text of these items">Copy</button>'+(WINDOWS?'<button id="hCsv" title="Save this list as a spreadsheet (opens in Excel)">CSV</button><button id="hExcel" title="Save this list as an Excel workbook">Excel</button>':'<button id="hCsv" title="Save this list as a spreadsheet (opens in Excel)">Export</button>')+'</div>';
   const cnt=all.filter(r=>r.a.type==='count');
   if(cnt.length&&(hlF==='all'||hlF==='meas')){const m=new Map();cnt.forEach(r=>m.set(r.a.c,(m.get(r.a.c)||0)+1));
     h+='<div class="cs">Count totals:'+[...m].map(([c,n])=>'<span><i style="background:'+esc(c)+'"></i>'+n+'</span>').join('')+'</div>'}
@@ -408,19 +496,19 @@ async function hlBuild(){
   else{const key=hlSort==='type'?r=>r.k:r=>r.a.c,g=new Map();rows.forEach(r=>{const k=key(r);if(!g.has(k))g.set(k,[]);g.get(k).push(r)});
     g.forEach((v,k)=>{h+='<div class="gh">'+(hlSort==='color'?'<i style="background:'+esc(k)+'"></i>':'<b>'+esc(k)+'</b>')+' '+v.length+'</div>'+v.map(item).join('')})}
   box.innerHTML=h;box.scrollTop=keep}
-const csvCell=v=>{v=String(v==null?'':v);return/[",\r\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
-async function exportMarkups(rows){
+const csvCell=v=>{v=String(v==null?'':v);if(/^\s*[=+@-]|^[\t\r\n]/.test(v))v="'"+v;return/[",\r\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+async function exportMarkups(rows,excel=false){
   if(!rows.length){toast('Nothing to export',2000);return}
   const L=[['No.','Page','Type','Content','Colour','Created']].concat(rows.map((r,i)=>[i+1,r.a.p,r.k,r.t,r.a.c||'',r.a.ts?new Date(r.a.ts).toLocaleString('en-GB'):'']));
-  const bytes=new TextEncoder().encode('\ufeff'+L.map(x=>x.map(csvCell).join(',')).join('\r\n')+'\r\n');
-  const nm=((V.src&&V.src.name)||'document').replace(/\.pdf$/i,'')+'-markups.csv';
-  try{await save(bytes,nm,{ext:'csv',label:'CSV spreadsheet',mime:'text/csv'});toast('Exported '+rows.length+(rows.length===1?' item':' items'),3000)}
+  const bytes=excel?reviewWorkbook(L):new TextEncoder().encode('\ufeff'+L.map(x=>x.map(csvCell).join(',')).join('\r\n')+'\r\n');
+  const nm=((V.src&&V.src.name)||'document').replace(/\.pdf$/i,'')+'-markups.'+(excel?'xlsx':'csv');
+  try{await save(bytes,nm,excel?{ext:'xlsx',label:'Excel',mime:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}:{ext:'csv',label:'CSV spreadsheet',mime:'text/csv'});toast('Exported '+rows.length+(rows.length===1?' item':' items'),3000)}
   catch(e){if(!/cancel/i.test(e.message||''))toast('Could not save the file',3000)}}
 $('#hls').addEventListener('change',e=>{if(e.target.id==='hF'){hlF=e.target.value;hlBuild()}});
 $('#hls').onclick=e=>{
   const rows=$('#hls')._rows||[];
   if(e.target.id==='hSort'){hlSort={page:'type',type:'color',color:'page'}[hlSort];hlBuild();return}
-  if(e.target.id==='hCsv'){exportMarkups(rows);return}
+  if(['hCsv','hExcel'].includes(e.target.id)){exportMarkups(rows,WINDOWS&&e.target.id==='hExcel');return}
   if(e.target.id==='hCopy'){const t=rows.filter(r=>r.t).map(r=>'[p. '+r.a.p+'] '+r.k+': '+r.t).join('\n');
     if(!t){toast('No text to copy',2000);return}navigator.clipboard.writeText(t).then(()=>toast('Copied '+t.split('\n').length+' items',2000)).catch(()=>{});return}
   const it=e.target.closest('.hi');if(!it)return;const a=V.ann.find(x=>x.id===+it.dataset.id);if(!a)return;
@@ -444,6 +532,16 @@ async function printCanvas(n,withMarks){
     x.drawImage(await loadImg('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)),0,0,c.width,c.height)}
   return c}
 $('#bPrint').onclick=openPrint;
+/* Android: send the open PDF to another app (WhatsApp, Gmail…) with the system share sheet */
+async function shareDoc(){
+  if(!T||!V.doc||!V.src)return;
+  if(V.dirty){toast('Save first so the shared copy has your changes',7000,{label:'Save',fn:saveInPlace});return}
+  const name=V.src.name||'document.pdf',e=encodeURIComponent;
+  try{
+    if(V.workPath||V.src._path)await T.core.invoke('phone_share',{},{headers:{path:e(V.workPath||V.src._path),name:e(name)}});
+    else await T.core.invoke('phone_share',await rawBody(new Uint8Array(await V.src.arrayBuffer())),{headers:{name:e(name)}});
+  }catch(err){toast('Could not share: '+errMsg(err),6000)}}
+if(ANDROID&&T){$('#bShare').hidden=false;$('#bShare').onclick=shareDoc}
 $('#prX').onclick=$('#prCancel').onclick=()=>$('#dPrint').close();
 $('#prRange').addEventListener('focus',()=>{document.querySelector('input[name=prR][value=rng]').checked=true});
 $('#prGo').onclick=async()=>{
@@ -507,8 +605,18 @@ function readingOrder(ch){
   const out=[];rows.forEach(r=>{r.cs.sort((a,b)=>a[1]-b[1]);r.cs.forEach((c,i)=>{if(i&&c[1]-r.cs[i-1][3]>1.5*h(c))out.push(['\t',0,0,0,0]);out.push(c)});out.push(['\n',0,0,0,0])});
   return out;
 }
-async function pageText(n){if(V.cache.has(n))return V.cache.get(n);
+const pendingText=new Map();
+async function pageText(n){
+  if(V.cache.has(n))return V.cache.get(n);
+  if(!pendingText.has(n)) {
+    const task=readPageText(n,V.doc);pendingText.set(n,task);
+    try{return await task}finally{if(pendingText.get(n)===task)pendingText.delete(n)}
+  }
+  return pendingText.get(n);
+}
+async function readPageText(n,doc){if(V.cache.has(n))return V.cache.get(n);
   let r=[];if(V.native){try{r=await inv('pdf_text',{page:n-1})}catch(e){r=[]}}
+  if(doc!==V.doc)return [];
   const o=ocrPage(n);if(o&&r.length<20)r=ocrChars(o);
   r=readingOrder(r);V.cache.set(n,r);return r}
 const ptOf=(e,d,n)=>{const r=d.getBoundingClientRect();return[(e.clientX-r.left)/V.scale,pageH(n)-(e.clientY-r.top)/V.scale]};
@@ -521,21 +629,32 @@ function selText(){const s=V.sel;if(!s)return'';const ch=V.cache.get(s.n)||[];re
 
 /* ---------- find ---------- */
 function showFind(){if(!V.doc)return;$('#findbar').hidden=false;$('#q').focus();$('#q').select();relayout()}
-function hideFind(){$('#findbar').hidden=true;const old=new Set(V.hits.map(x=>x[0]+1));V.hits=[];V.hi=-1;old.forEach(paintPage);relayout()}
+function hideFind(){findTok++;$('#findbar').hidden=true;const old=new Set(V.hits.map(x=>x[0]+1));V.hits=[];V.hi=-1;old.forEach(paintPage);relayout()}
 let ft;$('#q').oninput=()=>{clearTimeout(ft);ft=setTimeout(()=>find($('#q').value),250)};
 async function find(q){
   const old=new Set(V.hits.map(x=>x[0]+1));V.hits=[];V.hi=-1;old.forEach(paintPage);
-  if(!q){$('#fc').textContent='';return}
+  if(!q){findTok++;$('#fc').textContent='';return}
   if(!V.native&&!ocrPageCount()){$('#fc').innerHTML='Search needs <a id="fOcr">OCR</a> on this device';wireOcrLink();return}
-  $('#fc').textContent='Searching…';
-  let hs=[];if(V.native){try{hs=await inv('pdf_search',{query:q})}catch(e){hs=[]}}
+  $('#fc').textContent='Searching…';const doc=V.doc,tok=++findTok;
+  let hs=[];
+  if(V.native){
+    /* a slice of pages at a time: pages keep drawing in between, a new query stops this one,
+       and the first matches show while the rest of a long document is still being searched */
+    const N=doc.numPages,STEP=40;let shown=false;
+    for(let a=0;a<N&&hs.length<3000;a+=STEP){
+      let r=[];try{r=await inv('pdf_search',{query:q,from:a,count:STEP})}catch(e){r=[]}
+      if(tok!==findTok||doc!==V.doc)return;
+      if(r.length){hs=hs.concat(r);V.hits=hs;paintAll();if(!shown){shown=true;hit(0)}}
+      if(a+STEP<N)$('#fc').textContent=(shown?(V.hi+1)+' / '+hs.length+'+ · ':'')+'Searching… '+Math.round((a+STEP)/N*100)+'%'}
+  }
   if(V.ocr)hs=hs.concat(ocrHits(q)).sort((a,b)=>a[0]-b[0]||b[2]-a[2]||a[1]-b[1]);
-  V.hits=hs;
-  if(q!==$('#q').value)return;
+  if(tok!==findTok||q!==$('#q').value)return;
+  const keep=V.hi>=0&&V.hits[V.hi];V.hits=hs;
   paintAll();
-  if(V.hits.length){$('#fc').textContent='';hit(0)}
+  if(V.hits.length){const i=keep?Math.max(0,hs.indexOf(keep)):0;V.hi=-1;$('#fc').textContent='';hit(i)}
   else{$('#fc').innerHTML=V.ocr?'No results':'No results · scanned? <a id="fOcr">Run OCR</a>';wireOcrLink()}
 }
+let findTok=0;
 const ocrPageCount=()=>Object.keys(V.ocr&&V.ocr.pages||{}).length;
 function wireOcrLink(){const a=$('#fOcr');if(a)a.onclick=()=>showTools('ocr')}
 function hit(i){
@@ -551,8 +670,90 @@ $('#fNext').onclick=()=>hit(V.hi+1);$('#fPrev').onclick=()=>hit(V.hi-1);$('#fX')
 /* ---------- open / recent / drop ---------- */
 const recents=()=>{try{return JSON.parse(localStorage.recent||'[]')}catch(e){return[]}};
 function remember(f){if(!f._path)return;const r=recents().filter(x=>x.path!==f._path);r.unshift({name:f.name,path:f._path});try{localStorage.recent=JSON.stringify(r.slice(0,6))}catch(e){}showRecent()}
-function showRecent(){const r=recents();$('#rec').innerHTML=r.length?'<div class="rh"><h2>Recent</h2><a href="#" data-clear="1">Clear list</a></div><div class="rl">'+r.map((x,i)=>'<button data-i="'+i+'" title="'+esc(x.path)+'"><span class="rd"><i></i><i></i><i></i></span><span class="rt"><b>'+esc(x.name)+'</b><small data-keep>'+esc(String(x.path).replace(/[\\/][^\\/]*$/,''))+'</small></span></button>').join('')+'</div>':''}
+function showRecent(){const r=recents();$('#rec').innerHTML=r.length?'<div class="rh"><h2>Recent</h2><a href="#" data-clear="1">Clear list</a></div><div class="rl">'+r.map((x,i)=>'<button data-i="'+i+'" title="'+esc(x.path)+'"><span class="rd"><i></i><i></i><i></i></span><span class="rt"><b>'+esc(x.name)+'</b><small data-keep>'+esc(String(x.path).replace(/[\\/][^\\/]*$/,''))+'</small></span></button>').join('')+'</div>':'';showLib()}
 $('#rec').onclick=e=>{if(e.target.closest('[data-clear]')){e.preventDefault();try{localStorage.recent='[]'}catch(_){}showRecent();return}const b=e.target.closest('button[data-i]');if(b){const x=recents()[+b.dataset.i];if(x)openNew({name:x.name,_path:x.path})}};
+/* ---------- My Library: the user's books, with their cover, the page they stopped on, and
+   finished or not. In the app only (it needs the files on disk). The list is kept in browser
+   storage; the engine keeps the books readable for good and draws each cover once. ---------- */
+const LIB=!!T;
+const libGet=()=>{try{const l=JSON.parse(localStorage.lib||'[]');return Array.isArray(l)?l:[]}catch(e){return[]}};
+const libPut=l=>{try{localStorage.lib=JSON.stringify(l)}catch(e){}};
+/* a book by its path, or by the path it was opened from before it was added (Android keeps its own copy) */
+const libOf=(p,l=libGet())=>p?l.find(b=>b.p===p||(b.al||[]).includes(p))||null:null;
+const bookTitle=n=>String(n||'').replace(/\.pdf$/i,'')||'Untitled';
+let libF='all';try{libF=localStorage.libF||'all'}catch(e){}
+const covers=new Map();let covQ=Promise.resolve();
+function libState(b){const r=getRp({_path:b.p}),p=Math.max(1,r&&r.p||1),n=b.n||0;
+  if(b.done)return{pct:100,txt:'Done reading'};
+  if(!b.r)return{pct:0,txt:n?'Not started · '+n+' pages':'Not started'};
+  return{pct:n?Math.max(1,Math.min(99,Math.round(p/n*100))):0,txt:n?'Page '+p+' of '+n:'Page '+p}}
+function showLib(){const s=$('#lib');if(!s)return;s.hidden=!LIB;if(!LIB)return;
+  const all=libGet();$('#empty').classList.toggle('haslib',all.length>0);
+  const cnt={all:all.length,reading:all.filter(b=>!b.done).length,done:all.filter(b=>b.done).length};
+  if(!cnt.all)libF='all';
+  const l=all.filter(b=>libF==='all'||(libF==='done')===!!b.done).sort((a,b)=>(b.o||b.a||0)-(a.o||a.a||0));
+  const hue=t=>{let h=0;for(const c of t)h=(h*31+c.charCodeAt(0))%360;return h};
+  s.innerHTML='<div class="lh"><h2>My Library</h2><button id="libAdd" class="lbadd">+ Add books</button></div>'+
+    (all.length?'<div class="lf" role="tablist">'+[['all','All'],['reading','Reading'],['done','Finished']].map(([k,t])=>'<button role="tab" data-f="'+k+'" aria-selected="'+(k===libF)+'"'+(k===libF?' class="on"':'')+'><span>'+t+'</span><small data-keep>'+cnt[k]+'</small></button>').join('')+'</div>':'')+
+    (l.length?'<div class="lg">'+l.map(b=>{const st=libState(b);
+      return '<div class="bk'+(b.done?' done':'')+'" data-p="'+esc(b.p)+'"><button class="cv" data-open title="'+esc(b.t)+'" style="--h:'+hue(b.t)+'"><span class="ph" data-keep>'+esc(b.t)+'</span>'+(b.done?'<span class="fin" aria-hidden="true">✓</span>':'')+'</button>'+
+        '<div class="bi"><b data-keep title="'+esc(b.t)+'">'+esc(b.t)+'</b><small>'+st.txt+'</small>'+(b.done||!b.r?'':'<span class="bar"><i style="width:'+st.pct+'%"></i></span>')+'</div>'+
+        '<button class="bm" data-menu title="Book options" aria-label="Book options">⋯</button></div>'}).join('')+'</div>'
+    :'<p class="lempty">'+(all.length?(libF==='done'?'No finished books yet.':'Every book here is finished.'):'Add your books to see their covers here and keep track of where you stopped in each.')+'</p>');
+  s.querySelectorAll('.bk').forEach(libCover)}
+async function libCover(el){const p=el.dataset.p;let u=covers.get(p);
+  if(u===undefined){u=libCoverLoad(p);covers.set(p,u)}
+  u=await u;if(!el.isConnected)return;
+  if(u==='x'){el.classList.add('miss');const sm=el.querySelector('.bi small');if(sm)sm.textContent='File not found';return}
+  if(u){const cv=el.querySelector('.cv'),im=new Image();im.alt='';im.decoding='async';im.onload=()=>cv.classList.add('img');im.src=u;cv.prepend(im)}
+  const b=libOf(p);if(b){const sm=el.querySelector('.bi small');if(sm)sm.textContent=libState(b).txt}}
+/* one cover at a time: the engine also draws the open document */
+function libCoverLoad(p){const r=covQ.then(async()=>{
+  try{const buf=await inv('library_cover',{path:p}),u8=buf instanceof ArrayBuffer?new Uint8Array(buf):Uint8Array.from(buf),n=(u8[0]|u8[1]<<8|u8[2]<<16|u8[3]<<24)>>>0;
+    const l=libGet(),b=libOf(p,l);if(b&&n&&b.n!==n){b.n=n;libPut(l)}
+    return URL.createObjectURL(new Blob([u8.subarray(4)],{type:'image/jpeg'}))}
+  catch(e){return /missing|not opened/i.test(String(e&&e.message||e))?'x':null}});
+  covQ=r.catch(()=>{});return r}
+/* adds a file the user opened; `drop`: its phone cache copy was made only for this */
+async function libAdd(p,name,drop){if(!LIB||!p||libOf(p))return false;
+  let keep;try{keep=await inv('library_add',{path:p,drop:!!drop})}catch(e){toast(errMsg(e),4000);return false}
+  const l=libGet();if(libOf(keep,l))return false;
+  const b={p:keep,t:bookTitle(name),a:Date.now()};if(keep!==p)b.al=[p];
+  const r=getRp({_path:p});if(r){if(keep!==p)try{localStorage.setItem('rp:'+keep,JSON.stringify(r))}catch(_){}if(r.p>1){b.r=1;b.lp=r.p}}
+  if(V.doc&&V.src&&V.src._path===p){b.n=V.doc.numPages;b.r=1;b.o=Date.now();b.lp=V.cur}
+  l.unshift(b);libPut(l);return true}
+async function libPick(){let ps;try{ps=await inv('pick_pdfs')}catch(e){toast(errMsg(e),4000);return}
+  if(!ps||!ps.length)return;let n=0;
+  for(const p of ps){if(ps.length>1)toast('Adding '+base(p)+'…',0);if(await libAdd(p,base(p),!(V.src&&V.src._path===p)))n++}
+  toast('');if(libF==='done')libF='all';showLib();
+  if(n)toast(n===1?'Added to My Library':n+' books added to My Library',2500);else if(ps.length)toast('Already in My Library',2500)}
+function libMenu(btn,b){showPop(btn,(b.done?'<button data-lb="undone"><b>Mark as not finished</b><small>Back to Reading</small></button>':'<button data-lb="done"><b>Mark as finished</b><small>Moves it to Finished</small></button>')+
+  (b.r?'<button data-lb="restart"><b>Start over</b><small>Next time it opens on page 1</small></button>':'')+
+  '<div class="sep"></div><button data-lb="rm"><b>Remove from library</b><small>The original file stays where it is</small></button>');$('#pop')._book=b.p}
+async function libAct(a,p){const l=libGet(),b=libOf(p,l);if(!b)return;
+  if(a==='done'){b.done=1;b.r=1}
+  else if(a==='undone'){b.done=0;const r=getRp({_path:b.p});b.lp=r&&r.p||1}
+  else if(a==='restart'){b.done=0;b.r=0;b.lp=0;[b.p,...(b.al||[])].forEach(k=>{try{localStorage.removeItem('rp:'+k)}catch(_){}})}
+  else if(a==='rm'){l.splice(l.indexOf(b),1);libPut(l);const u=covers.get(b.p);covers.delete(b.p);Promise.resolve(u).then(x=>{if(x&&x!=='x')URL.revokeObjectURL(x)});
+    await inv('library_remove',{path:b.p}).catch(()=>{});showLib();toast('Removed from My Library',2000);return}
+  libPut(l);showLib()}
+/* called as the reader moves (after the page and zoom are kept): progress, and finished when the
+   last page is reached (only on the way there, so "Mark as not finished" sticks) */
+function libSeen(){if(!LIB||!V.doc||!V.src||!V.src._path)return;const l=libGet(),b=libOf(V.src._path,l);if(!b)return;
+  const n=V.doc.numPages;b.n=n;b.r=1;b.o=Date.now();let fin=false;
+  if(!b.done&&n>1&&V.cur>=n&&(b.lp||0)<n){b.done=1;fin=true}
+  b.lp=V.cur;libPut(l);if(fin)toast('Finished! Marked as finished in My Library',3500)}
+function setHome(on){on=!!on&&!!V.doc;document.body.classList.toggle('home',on);$('#bLib').classList.toggle('on',on);if(on){hidePop();showLib();$('#empty').scrollTop=0}}
+$('#bLib').hidden=!LIB;
+$('#bLib').onclick=()=>{if(V.doc)setHome(!document.body.classList.contains('home'));else{showLib();$('#empty').scrollTop=0}};
+$('#lib').onclick=e=>{const t=e.target;
+  const f=t.closest('[data-f]');if(f){libF=f.dataset.f;try{localStorage.libF=libF}catch(_){}showLib();return}
+  if(t.closest('#libAdd')){libPick();return}
+  const bk=t.closest('.bk');if(!bk)return;const b=libOf(bk.dataset.p);if(!b)return;
+  const m=t.closest('[data-menu]');if(m){if(!$('#pop').hidden&&$('#pop')._book===b.p){hidePop();return}libMenu(m,b);return}
+  if(t.closest('[data-open]')){
+    if(bk.classList.contains('miss')){toast('This book\'s file was moved or deleted. Remove it, then add it again from its new place.',5000);return}
+    setHome(false);if(V.src&&V.src._path===b.p&&V.doc)return;openNew({name:b.t+'.pdf',_path:b.p})}};
 const openNew=f=>openTab(f);
 async function pick(){
   if(T){const p=await inv('pick_pdf');if(p)openNew({name:base(p),_path:p})}
@@ -572,7 +773,8 @@ window.addEventListener('drop',e=>{e.preventDefault();if($('#tools').open&&tt===
 $('#bOpen').onclick=pick;$('#eOpen').onclick=pick;$('#bSide').onclick=toggleSide;$('#bFind').onclick=showFind;
 $('#bZm').onclick=()=>zoom(1/1.2);$('#bZp').onclick=()=>zoom(1.2);$('#bFit').onclick=e=>{const b=e.currentTarget;if(!$('#pop').hidden){hidePop();return}if(!V.doc)return;
   const cur=V.fit?(V.fitMode==='p'?'p':'w'):V.fitMode||'',it=(k,t,h)=>'<button data-fit="'+k+'"><b>'+(cur===k?'✓ ':'')+t+'</b><small>'+h+'</small></button>';
-  showPop(b,it('w','Fit width','Page fills the window width')+it('p','Fit page','Whole page visible at once')+it('a4','A4 size','21 cm wide, like printed paper')+it('1','Actual size','100% · original PDF size')+'<div class="sep"></div><button data-act="dark"><b>'+(document.body.classList.contains('dark')?'✓ ':'')+'Night mode</b><small>Dark pages for easier reading</small></button><button data-act="full"><b>'+(FS?'✓ ':'')+'Full screen</b><small>F11 · Esc to leave</small></button><button data-act="lang"><b>'+(LANG==='ar'?'English':'العربية')+'</b><small>Language · اللغة</small></button>')};
+  showPop(b,it('w','Fit width','Page fills the window width')+it('p','Fit page','Whole page visible at once')+(TOUCH?'':it('a4','A4 size','21 cm wide, like printed paper')+it('1','Actual size','100% · original PDF size'))+'<div class="sep"></div><button data-act="dark"><b>'+(document.body.classList.contains('dark')?'✓ ':'')+'Night mode</b><small>Dark pages for easier reading</small></button>'+(TOUCH&&!PHONE?'':'<button data-act="full"><b>'+(FS?'✓ ':'')+'Full screen</b><small>'+(PHONE?'Hide the bars · Back to leave':'F11 · Esc to leave')+'</small></button>')+'<button data-act="lang"><b>'+(LANG==='ar'?'English':'العربية')+'</b><small>Language · اللغة</small></button>'+
+    (LIB&&V.src&&V.src._path?'<div class="sep"></div>'+(libOf(V.src._path)?'<button data-act="libin"><b>✓ In My Library</b><small>Open My Library</small></button>':'<button data-act="libadd"><b>Add to My Library</b><small>Keep track of where you stop</small></button>'):''))};
 $('#pg').onkeydown=e=>{if(e.key==='Enter'){goTo(+e.target.value);e.target.blur()}};
 $('#viewer').onscroll=()=>{cancelAnimationFrame(V.raf);V.raf=requestAnimationFrame(upd);schedHi()};
 window.addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();if(!V.doc||licLocked||document.querySelector('dialog[open]'))return;
@@ -626,6 +828,10 @@ const f=v=>Math.round(v*100)/100;
 function tm(a){const L=String(a.text||'').split('\n'),co=a.type==='callout';return{L,w:Math.max(...L.map(s=>mw(s,a.size)))+(co?a.size*.8:0),h:L.length*a.size*1.25+(co?a.size*.6:0)}}
 const calFor=n=>V.cal.pages[n]||V.cal.def;
 const fmtNum=v=>v>=100?v.toFixed(1):v>=10?v.toFixed(2):v.toFixed(3);
+function areaDimensions(points,scale){
+  const perimeter=points.reduce((sum,p,i)=>sum+dist(p,points[(i+1)%points.length]),0);
+  return fmtNum(polyArea(points)*scale.k**2)+' '+scale.unit+'² · '+(LANG==='ar'?'المحيط':'Perimeter')+' '+fmtNum(perimeter*scale.k)+' '+scale.unit;
+}
 const polyArea=pts=>Math.abs(pts.reduce((s,p,i)=>{const q=pts[(i+1)%pts.length];return s+p[0]*q[1]-q[0]*p[1]},0))/2;
 const centroid=pts=>[pts.reduce((s,p)=>s+p[0],0)/pts.length,pts.reduce((s,p)=>s+p[1],0)/pts.length];
 
@@ -652,12 +858,12 @@ function arrowSvg(fx,fy,tx,ty,c,U,ph,w){
 function textSvg(a,ph){
   const m=tm(a),co=a.type==='callout',pad=co?a.size*.4:0,top=ph-a.y;let o='';
   m.L.forEach((s,i)=>{const r=rtl(s),x=r?a.x+m.w-pad:a.x+pad;
-    o+='<text x="'+f(x)+'" y="'+f(top+(co?a.size*.3:0)+a.size*(1.05+1.25*i))+'" font-size="'+f(a.size)+'" fill="'+a.c+'" font-family=\''+FONT+'\' '+(r?'direction="rtl" ':'')+'xml:space="preserve">'+(esc(s)||' ')+'</text>'});
+    o+='<text x="'+f(x)+'" y="'+f(top+(co?a.size*.3:0)+a.size*(1.05+1.25*i))+'" font-size="'+f(a.size)+'" fill="'+esc(a.c)+'" font-family=\''+FONT+'\' '+(r?'direction="rtl" ':'')+'xml:space="preserve">'+(esc(s)||' ')+'</text>'});
   return o;
 }
 const cntNo=a=>V.ann.filter(x=>x.type==='count'&&x.p===a.p&&x.c===a.c&&x.id<=a.id).length;
 function annEl(a,ph){
-  const U=UN(a.p),c=a.c,Y=y=>f(ph-y);let o='';
+  const U=UN(a.p),c=/^#[0-9a-f]{3,8}$/i.test(a.c)?a.c:'#222',Y=y=>f(ph-y);let o='';
   switch(a.type){
     case'ul':case'st':o=a.rects.map(r=>{const h=r[3]-r[1],y=a.type==='ul'?r[1]+h*.14:(r[1]+r[3])/2,w=Math.max(1.3*U,h*.075);
       return'<rect x="'+f(r[0])+'" y="'+Y(r[3])+'" width="'+f(r[2]-r[0])+'" height="'+f(h)+'" fill="rgba(0,0,0,0)"/><line x1="'+f(r[0])+'" y1="'+Y(y)+'" x2="'+f(r[2])+'" y2="'+Y(y)+'" stroke="'+c+'" stroke-width="'+f(w)+'" stroke-linecap="round"/>'}).join('');break;
@@ -677,11 +883,11 @@ function annEl(a,ph){
       o='<circle cx="'+f(a.x)+'" cy="'+Y(a.y)+'" r="'+f(r)+'" fill="'+c+'" stroke="#fff" stroke-width="'+f(r*.16)+'"/><text x="'+f(a.x)+'" y="'+Y(a.y)+'" dy=".36em" font-size="'+f(fs)+'" text-anchor="middle" font-weight="700" fill="#fff" font-family=\''+FONT+'\'>'+k+'</text>';break}
     case'redact':case'cropbox':{const r=a.r,rd=a.type==='redact';
       o='<rect x="'+f(r[0])+'" y="'+Y(r[3])+'" width="'+f(r[2]-r[0])+'" height="'+f(r[3]-r[1])+'" fill="'+(rd?'#000':'none')+'" fill-opacity="'+(rd?'.55':'0')+'" stroke="'+(rd?'#dc2626':'#2563eb')+'" stroke-width="'+f(1.5*U)+'"'+(rd?'':' stroke-dasharray="'+f(5*U)+'"')+' pointer-events="all"/>';break}
-    case'img':o='<image href="'+a.src+'" x="'+f(a.x)+'" y="'+Y(a.y+a.h)+'" width="'+f(a.w)+'" height="'+f(a.h)+'" preserveAspectRatio="none"/>';break;
+    case'img':if(!/^data:image\/(?:png|jpeg|webp);base64,/i.test(a.src))break;o='<image href="'+esc(a.src)+'" x="'+f(a.x)+'" y="'+Y(a.y+a.h)+'" width="'+f(a.w)+'" height="'+f(a.h)+'" preserveAspectRatio="none"/>';break;
     case'meas':{
       const pts=a.pts,k=calFor(a.p),sw=f(a.w);let lab='',pos=null;
       if(a.kind==='area'&&pts.length>2){o='<polygon points="'+pts.map(p=>f(p[0])+','+Y(p[1])).join(' ')+'" fill="'+c+'" fill-opacity=".14" stroke="'+c+'" stroke-width="'+sw+'" stroke-linejoin="round"/>';
-        if(k){lab=fmtNum(polyArea(pts)*k.k*k.k)+' '+k.unit+'²';pos=centroid(pts)}}
+        if(k){lab=areaDimensions(pts,k);pos=centroid(pts)}}
       else{o='<polyline points="'+pts.map(p=>f(p[0])+','+Y(p[1])).join(' ')+'" fill="none" stroke="'+c+'" stroke-width="'+sw+'" stroke-linejoin="round"/>';
         if(k&&a.kind==='len'&&pts.length>1){lab=fmtNum(dist(pts[0],pts[1])*k.k)+' '+k.unit;pos=[(pts[0][0]+pts[1][0])/2,(pts[0][1]+pts[1][1])/2]}}
       pts.forEach(p=>o+='<circle cx="'+f(p[0])+'" cy="'+Y(p[1])+'" r="'+f(a.w*1.2)+'" fill="'+c+'"/>');
@@ -727,7 +933,7 @@ function paintAnn(n){hlSoon();const d=pages()[n-1];if(!d)return;const s=d.queryS
 function paintAnnAll(){const set=new Set(V.ann.map(a=>a.p));if(V.draft)set.add(V.draft.n);set.forEach(paintAnn)}
 
 /* model operations */
-function updateHistoryUi(){$('#bUndo').disabled=!V.undo.length;$('#bRedo').disabled=!V.redo.length;$('#bDel').hidden=V.selId==null}
+function updateHistoryUi(){$('#bUndo').disabled=!(V.undo&&V.undo.length);$('#bRedo').disabled=!(V.redo&&V.redo.length);$('#bDel').hidden=V.selId==null}
 function pushUndo(){V.undo.push(JSON.stringify(V.ann));if(V.undo.length>60)V.undo.shift();V.redo=[];updateHistoryUi()}
 function changed(n){V.dirty=true;paintAnn(n);persist();updateSave();updateHistoryUi()}
 function addAnn(a){a.id=V.nid++;if(!a.ts)a.ts=Date.now();pushUndo();V.ann.push(a);changed(a.p);return a}
@@ -751,30 +957,43 @@ function moveAnn(a,dx,dy){const b={...a};
   if('x' in a){b.x=a.x+dx;b.y=a.y+dy}
   if('tx' in a){b.tx=a.tx+dx;b.ty=a.ty+dy}
   if('fx' in a){b.fx=a.fx+dx;b.fy=a.fy+dy}
-  if(a.r)b.r=[a.r[0]+dx,a.r[1]+dy,a.r[2]+dx,a.r[3]+dy];
+  if(Array.isArray(a.r))b.r=[a.r[0]+dx,a.r[1]+dy,a.r[2]+dx,a.r[3]+dy];
   return b}
 const updateSave=()=>{};
 /* Unsaved markup is kept between sessions. In the desktop app it goes to a file in the app's
    data folder, named by a fingerprint of the PDF's content (so it follows the file when it is
    moved or renamed, and has no 5 MB cap). The web app keeps using browser storage by path. */
-const mkKey=()=>V.src&&V.src._path?'mk:'+V.src._path:null;
+const draftKeys=new WeakMap();
+const mkKey=(file=V.src)=>file&&(file._path?'mk:'+file._path:draftKeys.get(file));
+async function identifyDraft(file){
+  if(file._path||draftKeys.has(file))return;
+  /* Big files are not read whole just to name their draft (phones run out of memory): name and size */
+  if(!crypto.subtle||!(file.size<=48*1048576)){draftKeys.set(file,'mk:f:'+file.name+':'+(file.size||0));return}
+  const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+  const hex=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+  draftKeys.set(file,'mk:sha256:'+hex);
+}
 const mkEmpty=()=>!(V.pageOps&&V.pageOps.length)&&!V.ann.length&&!V.cal.def&&!Object.keys(V.cal.pages||{}).length&&!(V.form&&Object.keys(V.form.values).length);
 let pst,mkBase='';
-function persist(){const k=mkKey();if(!k)return;clearTimeout(pst);const src=V.src;pst=setTimeout(()=>mkWrite(src,k),400)}
+function persist(){const k=mkKey();if(!k)return;clearTimeout(pst);const src=V.src;pst=setTimeout(()=>{pst=0;mkWrite(src,k)},400)}
+/* write pending markup now (switching tabs, or the app is going to the background and may be closed there) */
+function flushDraft(){if(!pst)return;clearTimeout(pst);pst=0;const k=mkKey();if(k)return mkWrite(V.src,k)}
+const flushMarks=flushDraft;
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushDraft()});addEventListener('pagehide',flushDraft);
 async function mkWrite(src,k){
   if(src!==V.src)return;
   /* pages inserted from a file picked in the browser cannot be kept: nothing is kept until saved */
   if((V.pageOps||[]).some(o=>o.bytes)){if(!V._warnedOps){V._warnedOps=1;toast('Save to keep these page changes',3500)}return}
-  const json=mkEmpty()?'':JSON.stringify({ann:V.ann,cal:V.cal,form:V.form&&Object.keys(V.form.values).length?V.form.values:undefined,pages:V.pageOps&&V.pageOps.length?V.pageOps:undefined});
-  if(T){
+  const json=mkEmpty()&&!mkBase?'':JSON.stringify({ann:V.ann,cal:V.cal,form:V.form&&Object.keys(V.form.values).length?V.form.values:undefined,pages:V.pageOps&&V.pageOps.length?V.pageOps:undefined});
+  if(T&&src._path){
     /* nothing changed since the file was opened: no need for a copy beside it */
     try{await inv('mk_save',{path:src._path,json:json===mkBase?'':json})}catch(e){toast('Could not keep markup between sessions: '+e,4000)}
     return}
-  try{if(json)localStorage.setItem(k,json);else localStorage.removeItem(k)}catch(e){toast('Could not keep markup between sessions (storage full)',4000)}}
+  try{if(json&&json!==mkBase)localStorage.setItem(k,json);else localStorage.removeItem(k)}catch(e){toast('Could not keep markup between sessions (storage full)',4000)}}
 /* The kept markup for a file: {ann, cal, form, pages} or null. */
-async function mkRead(f){const k=f&&f._path?'mk:'+f._path:null;if(!k)return null;
+async function mkRead(f){await identifyDraft(f);const k=mkKey(f);if(!k)return null;
   try{
-    if(T){const t=await inv('mk_load',{path:f._path});if(t)return JSON.parse(t);
+    if(T&&f._path){const t=await inv('mk_load',{path:f._path});if(t)return JSON.parse(t);
       /* markup kept by older versions in browser storage moves to the app data folder */
       const old=localStorage.getItem(k);if(old){await inv('mk_save',{path:f._path,json:old});localStorage.removeItem(k);return JSON.parse(old)}
       return null}
@@ -784,7 +1003,20 @@ async function loadMarks(f,imp,stored){V._mkForm=null;V.ann=[];V.undo=[];V.redo=
   if(imp){V.ann=imp.anns;if(imp.cal)V.cal=imp.cal;mkBase=JSON.stringify({ann:V.ann,cal:V.cal})}
   const m=stored===undefined?await mkRead(f):stored;
   if(m){V.ann=m.ann||[];V.cal=m.cal||V.cal;V._mkForm=m.form||null}
-  V.nid=Math.max(0,...V.ann.map(a=>a.id||0))+1}
+  // Imported IDs are document data. Reassign invalid or duplicate IDs before use.
+  const usedIds=new Set();
+  let nextId=1;
+  for(const mark of V.ann){
+    if(!Number.isSafeInteger(mark.id)||mark.id<1||mark.id>=Number.MAX_SAFE_INTEGER-1||usedIds.has(mark.id)){
+      while(usedIds.has(nextId))nextId++;
+      mark.id=nextId++;
+    }
+    usedIds.add(mark.id);
+  }
+  V.nid=1;
+  while(usedIds.has(V.nid))V.nid++;
+  for(const id of usedIds)if(id>=V.nid&&id<Number.MAX_SAFE_INTEGER)V.nid=id+1;
+}
 /* Form fields: found by the engine (or pdf.js on the web), then read with pdf-lib (forms.js). */
 async function formInit(f,rb){
   V.form=null;
@@ -803,6 +1035,9 @@ async function importMarks(f){
   if(T&&f._path)has=await inv('pdf_has_rasm',{path:f._path});
   else{bytes=await srcBytes(f);has=RasmAnnots.hasMarker(bytes)}
   if(!has)return null;
+  if(T&&f._path&&!V.noNative){
+    let r;try{r=await inv('marks_take',{path:f._path})}catch(e){r=undefined}
+    if(r===null)return null;if(r)return{path:r.path,anns:r.anns,cal:r.cal}}
   const pdf=await PDFDocument.load(bytes||await srcBytes(f),{ignoreEncryption:true,updateMetadata:false});
   if(pdf.isEncrypted)return null;
   const r=RasmAnnots.strip(pdf);if(!r.removed)return null;
@@ -819,6 +1054,7 @@ function startPending(o){setTool('select');V.pending=o;$('#viewer').classList.ad
 function placePending(n,p){const o=V.pending,U=UN(n),w=(o.kind==='sig'?150:170)*U*V.sz,h=w*o.ratio;V.pending=null;$('#viewer').classList.remove('pend');
   const a=addAnn({type:'img',p:n,x:p[0]-w/2,y:p[1]-h/2,w,h,src:o.src,kind:o.kind||'',label:o.label||''});selectAnn(a.id)}
 document.querySelectorAll('#mk [data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
+if(TOUCH){const _st=setTool;setTool=function(t){_st(t);const b=document.querySelector('#mk button.on');if(b&&document.body.classList.contains('mkon'))b.scrollIntoView({block:'nearest',inline:'nearest'})}}
 function setColor(c){V.color=c;document.documentElement.style.setProperty('--cc',c);
   const a=V.ann.find(x=>x.id===V.selId);if(a&&a.type!=='img'){pushUndo();V.ann[V.ann.indexOf(a)]={...a,c};changed(a.p)}}
 $('#mk .swg').innerHTML='<button id="bCol" title="Colour"><i></i></button>';setColor(V.color);
@@ -870,11 +1106,25 @@ function hidePop(){$('#pop').hidden=true}
   try{const q=JSON.parse(localStorage.getItem('mkpos')||'null');if(q)place(q[0],q[1])}catch(_){}
 })();
 document.addEventListener('mousedown',e=>{if(!$('#pop').hidden&&!e.target.closest('#pop')&&!e.target.closest('#mk'))hidePop()});
+/* Phones: reading first. The markup bar opens from the pen button in the status bar and docks
+   above it; crop joins the markup tools so the status bar fits a 360 px screen in both languages. */
+(function(){const mk=$('#mk'),bm=$('#bMk');
+  const on=v=>{document.body.classList.toggle('mkon',v);bm.classList.toggle('on',v);bm.setAttribute('aria-pressed',v?'true':'false');if(!v){hidePop();if(V.tool!=='select')setTool('select')}try{localStorage.mkon=v?'1':''}catch(_){}setTimeout(relayout,0)};
+  bm.onclick=()=>on(!document.body.classList.contains('mkon'));
+  if(!TOUCH)return;
+  mk.classList.remove('min','v');
+  const crop=$('#bCrop');if(crop){const s=$('#bSign');s.after(crop);crop.classList.remove('ib')}
+  let saved=false;try{saved=!!localStorage.mkon}catch(_){}
+  document.body.classList.toggle('mkon',saved);bm.classList.toggle('on',saved);bm.setAttribute('aria-pressed',saved?'true':'false');
+})();
 $('#bMeas').onclick=e=>{const b=e.currentTarget;if(!$('#pop').hidden){hidePop();return}
   showPop(b,'<button data-m="len">Length</button><button data-m="area">Area</button><button data-m="count">Count <small>numbered markers · a new colour starts a new group</small></button><button data-m="cal">Set scale</button><div class="note">'+(V.doc&&calFor(V.cur)?'Scale is set for this page.':'Scale not set yet. Use "Set scale" first.')+'</div>')};
 $('#bStamp').onclick=e=>{const b=e.currentTarget;if(!$('#pop').hidden){hidePop();return}
   showPop(b,stampHtml())};
 $('#pop').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.lb){hidePop();libAct(b.dataset.lb,$('#pop')._book);return}
+  if(b.dataset.act==='libadd'){hidePop();const f=V.src;if(f&&f._path)libAdd(f._path,f.name).then(ok=>{if(ok){toast('Added to My Library',2500);showLib()}});return}
+  if(b.dataset.act==='libin'){hidePop();setHome(true);return}
   if(b.dataset.fit){hidePop();setFit(b.dataset.fit==='1'?'1':b.dataset.fit)}
   else if(b.dataset.act){hidePop();b.dataset.act==='dark'?toggleDark():b.dataset.act==='lang'?applyLang(LANG==='ar'?'en':'ar'):setFull(!FS)}
   else if(b.dataset.sz){const d=b.dataset.sz;setSz(d[0]==='='?+d.slice(1):curSzNum()+(+d)*(curSzNum()>=36?4:curSzNum()>=14?2:1))}
@@ -940,7 +1190,7 @@ function finishMeas(){
   if(D.kind==='area'&&D.pts.length<3){paintAnn(D.n);return}
   addAnn({type:'meas',kind:D.kind,p:D.n,pts:D.pts,c:V.color,w:1.6*U*V.sz});
 }
-$('#sOk').onclick=()=>{const v=parseFloat($('#sv').value),C=V.calDraft;if(!(v>0)||!C){toast('Enter the real length as a number');return}
+$('#sOk').onclick=()=>{const v=parseFloat($('#sv').value),C=V.calDraft;if(!Number.isFinite(v)||!(v>0)||!C){toast('Enter the real length as a number');return}
   const cal={k:v/C.len,unit:$('#su').value};if($('#sall').checked){V.cal.def=cal;V.cal.pages={}}else V.cal.pages[C.n]=cal;
   $('#dScale').close();persist();paintAnnAll();setTool('len');toast('Scale set. Click two points to measure a length.',3500)};
 $('#sCancel').onclick=()=>$('#dScale').close();
@@ -1002,23 +1252,46 @@ async function rasterAnn(a,vb){
   const blob=await new Promise(r=>c.toBlob(r,'image/png'));return new Uint8Array(await blob.arrayBuffer())}
 const annText=a=>a.type==='text'||a.type==='callout'?String(a.text||''):a.type==='count'?String(cntNo(a)):'';
 /* The file as it should be saved: page edits applied, markup and form entries written in. */
+const annOpt=()=>({size:n=>[pageW(n),pageH(n)],bbox:bboxOf,unit:UN,raster:rasterAnn,text:annText,cal:V.cal});
+/* The app: markup is added by the engine at the end of a copy of the file, so a big PDF never
+   passes through the page. Not for form entries, redaction or a file opened from bytes. */
+const marksNative=()=>!!(T&&V.native&&!V.noNative&&!V.rotBytes&&!V.pwd&&(V.workPath||V.src&&V.src._path)&&!(typeof formDirty==='function'&&formDirty())&&!V.ann.some(a=>a.type==='redact'));
+/* A small PDF with the same pages (boxes and turns from the engine) holding only the markup. */
+async function marksStub(){
+  const want=[...new Set(V.ann.map(a=>a.p))].filter(n=>n>=1&&n<=V.doc.numPages).sort((a,b)=>a-b);
+  const bx=want.length?await inv('pdf_boxes',{pages:want.map(n=>n-1)}):[],at=new Map(want.map((n,i)=>[n,bx[i]]));
+  const pdf=await PDFDocument.create();
+  for(let n=1;n<=V.doc.numPages;n++){const b=at.get(n);if(!b){pdf.addPage([10,10]);continue}
+    const w=b[3]-b[1],h=b[4]-b[2],pg=pdf.addPage([w,h]);pg.setMediaBox(b[1],b[2],w,h);if(b[0])pg.setRotation(degrees(b[0]))}
+  await RasmAnnots.write(pdf,V.ann,annOpt());
+  return new Uint8Array(await pdf.save({useObjectStreams:false}))}
+async function marksSave(to,inplace){
+  const enc=encodeURIComponent;
+  await T.core.invoke('marks_save',await rawBody(await marksStub()),{headers:{base:enc(V.workPath||V.src._path),to:enc(to),inplace:inplace?'1':'0',clean:V.taken?'1':'0'}})}
 async function bakedBytes(){
   if(V.ann.some(a=>a.type==='redact'))throw Error('apply or remove the redaction boxes first (Redact tool)');
-  const src=V.src,bytes=V.rotBytes?V.rotBytes:await srcBytes(src);
+  const src=V.src,bytes=await workBytes();
   const forms=typeof formDirty==='function'&&formDirty();
   if(!V.ann.length&&mkEmpty()&&!forms)return bytes;
   const pdf=await PDFDocument.load(bytes,{ignoreEncryption:true});
   if(pdf.isEncrypted)throw Error('this PDF is password-protected, so markup cannot be added to it');
-  if(V.ann.length||!mkEmpty())await RasmAnnots.write(pdf,V.ann.filter(a=>a.type!=='redact'),{size:n=>[pageW(n),pageH(n)],bbox:bboxOf,unit:UN,raster:rasterAnn,text:annText,cal:V.cal});
+  if(V.ann.length||!mkEmpty())await RasmAnnots.write(pdf,V.ann.filter(a=>a.type!=='redact'),annOpt());
   let so={};if(forms)so=await formApply(pdf)||{};
   return new Uint8Array(await pdf.save({useObjectStreams:false,...so}))}
 async function saveMarked(){
   if(licLocked||!V.doc)return;
-  const marked=!!(V.ann.length||V.rotBytes),nm=V.src.name.replace(/\.pdf$/i,'');
+  const marked=!!(V.ann.length||V.rotBytes||V.workPath),nm=V.src.name.replace(/\.pdf$/i,'');
   toast('Saving…',0);
   try{
-    const out=await bakedBytes();
-    await save(out,nm+(marked?'-markup':'-copy')+'.pdf');
+    const name=nm+(marked?'-markup':'-copy')+'.pdf';
+    if(T&&pagesOnly()){ /* the engine's copy as it is, without passing through the page */
+      const p=await inv('pick_save',{name,label:'PDF',ext:'pdf'});if(!p)throw Error('Save cancelled');
+      await inv('copy_out',{from:V.workPath,to:p});lastSaved={path:p,name:base(p),bytes:null};
+    }else if(marksNative()){
+      const p=await inv('pick_save',{name,label:'PDF',ext:'pdf'});if(!p)throw Error('Save cancelled');
+      try{await marksSave(p,false)}catch(e){await T.core.invoke('write_file',await rawBody(await bakedBytes()),{headers:{path:encodeURIComponent(p)}})}
+      lastSaved={path:p,name:base(p),bytes:null};
+    }else await save(await bakedBytes(),name);
     V.dirty=false;toast(marked?'Saved with your markup':'Saved',9000,{label:'Open copy',fn:()=>openSaved(lastSaved)});
   }catch(e){toast(e.message==='Save cancelled'?'':'Could not save: '+e.message,5000)}
 }
@@ -1029,12 +1302,20 @@ async function saveInPlace(){
   if(licLocked||!V.doc)return;
   if(!canSaveInPlace())return saveMarked();
   const src=V.src,path=src._path;
+  /* Android: a file another app shared without write access (or whose access lapsed) can only be
+     saved as a new file; saving "in place" would only change Rasm's hidden copy */
+  if(!(await inv('can_save_in_place',{path}).catch(()=>true))){toast('This file can\'t be changed where it came from. Choose where to save it.',4000);return saveMarked()}
   toast('Saving…',0);
   try{
-    const out=await bakedBytes();
-    await inv('mk_save',{path,json:''});
-    await T.core.invoke('save_in_place',out,{headers:{path:encodeURIComponent(path)}});
-    setRotMap(src,{});V.rotBytes=null;V.dirty=false;
+    const wp=V.workPath,only=pagesOnly(),nat=!only&&marksNative();
+    const out=only||nat?null:await bakedBytes(),inPlace=async b=>T.core.invoke('save_in_place',await rawBody(b),{headers:{path:encodeURIComponent(path)}});
+    /* these drop the kept markup themselves, and only once the file really holds it */
+    clearTimeout(pst);pst=0;
+    if(only)await inv('save_file_in_place',{from:wp,path});
+    else if(nat){try{await marksSave(path,true)}catch(e){await inPlace(await bakedBytes())}}
+    else await inPlace(out);
+    setRotMap(src,{});V.rotBytes=null;V.workPath=null;V.dirty=false;
+    if(wp)inv('drop_made',{path:wp}).catch(()=>{});
     if(curTab)curTab.snap=null;
     await inv('pdf_forget',{key:tkey(src)}).catch(()=>{});
     const sl=viewer.scrollLeft,st=viewer.scrollTop;
@@ -1126,8 +1407,8 @@ document.addEventListener('keydown',e=>{
 
 /* ---------- tabs: several PDFs in one window ---------- */
 const TABS=[];let curTab=null;
-const tkey=f=>f._path||('f:'+f.name+':'+(f.size||0));
-function snapTab(t){if(!t||!V.doc)return;t.snap={pageOps:V.pageOps,form:V.form,ann:V.ann,undo:V.undo,redo:V.redo,cal:V.cal,nid:V.nid,rb:V.rotBytes,ocr:V.ocr,pwd:V.pwd,fit:V.fit,fitMode:V.fitMode,scale:V.scale,sl:viewer.scrollLeft,st:viewer.scrollTop,cur:V.cur}}
+const tkey=f=>f._path||draftKeys.get(f)||('f:'+f.name+':'+(f.size||0));
+function snapTab(t){if(!t||!V.doc)return;t.snap={pageOps:V.pageOps,form:V.form,ann:V.ann,undo:V.undo,redo:V.redo,cal:V.cal,nid:V.nid,rb:V.rotBytes,wp:V.workPath,tk:V.taken,ocr:V.ocr,pwd:V.pwd,fit:V.fit,fitMode:V.fitMode,scale:V.scale,sl:viewer.scrollLeft,st:viewer.scrollTop,cur:V.cur}}
 function restoreSnap(t){const n=t.snap;if(!n||!V.doc)return;
   Object.assign(V,{ann:n.ann,undo:n.undo,redo:n.redo,cal:n.cal,nid:n.nid,form:n.form||null,pageOps:n.pageOps||[]});if(n.ocr)V.ocr=n.ocr;
   V.fit=n.fit;V.fitMode=n.fitMode;if(!n.fit)V.scale=n.scale;fitScale();build();viewer.scrollLeft=n.sl;viewer.scrollTop=n.st;updateHistoryUi();setTimeout(()=>{if(V.doc){paintAnnAll();viewer.scrollLeft=n.sl;viewer.scrollTop=n.st}},60)}
@@ -1137,12 +1418,13 @@ function renderTabs(){
   setTimeout(relayout,0)}
 async function openTab(f,pwd){
   if(licLocked)return;
+  await identifyDraft(f);
   const k=tkey(f);let t=TABS.find(x=>x.k===k);
   if(t&&t===curTab&&V.doc)return;
-  const prev=curTab;snapTab(prev);
+  const prev=curTab;await flushDraft();snapTab(prev);
   const isNew=!t;if(isNew){t={k,f,name:f.name};TABS.push(t)}
   curTab=t;renderTabs();
-  const ok=await openDoc(t.f,pwd||(t.snap&&t.snap.pwd)||undefined,t.snap?{rb:t.snap.rb,reuse:true}:undefined);
+  const ok=await openDoc(t.f,pwd||(t.snap&&t.snap.pwd)||undefined,t.snap?{rb:t.snap.rb,wp:t.snap.wp,tk:t.snap.tk,reuse:true}:undefined);
   if(ok===false&&V.src&&tkey(V.src)!==k){ /* open failed: go back to what was showing */
     if(isNew)TABS.splice(TABS.indexOf(t),1);curTab=prev&&TABS.includes(prev)?prev:(TABS.find(x=>V.src&&x.k===tkey(V.src))||null);renderTabs();return}
   if(ok&&t.snap)restoreSnap(t);
@@ -1150,12 +1432,14 @@ async function openTab(f,pwd){
 function closeDoc(){
   Array.from(pages()).forEach(undraw);if(V.io)V.io.disconnect();
   if(V.doc&&V.doc.destroy)V.doc.destroy();
-  Object.assign(V,{pageOps:[],form:null,doc:null,src:null,ann:[],undo:[],redo:[],cal:{def:null,pages:{}},selId:null,sel:null,hits:[],hi:-1,cur:1,native:false,sizes:null,rotBytes:null,ocr:null});
-  V.cache.clear();$('#viewer').innerHTML='';document.body.classList.remove('has');$('#title').textContent='Rasm';document.title='Rasm';$('#fc').textContent='';$('#findbar').hidden=true;showRecent()}
+  Object.assign(V,{pageOps:[],form:null,doc:null,src:null,ann:[],undo:[],redo:[],cal:{def:null,pages:{}},selId:null,sel:null,hits:[],hi:-1,cur:1,native:false,sizes:null,rotBytes:null,workPath:null,taken:false,ocr:null});
+  V.cache.clear();pendingText.clear();$('#viewer').innerHTML='';document.body.classList.remove('has','home');$('#bLib').classList.remove('on');$('#title').textContent='Rasm';document.title='Rasm';$('#fc').textContent='';$('#findbar').hidden=true;showRecent()}
 function closeTab(t){
   const i=TABS.indexOf(t);if(i<0)return;
   if(T)inv('pdf_forget',{key:t.k}).catch(()=>{});
-  if(t===curTab){TABS.splice(i,1);const nx=TABS[i]||TABS[i-1];curTab=null;if(nx)openTab(nx.f);else{closeDoc();renderTabs()}}
+  /* the engine's working copy after page edits (unsaved edits are kept in the markup store) */
+  const wp=t===curTab?V.workPath:t.snap&&t.snap.wp;if(T&&wp)inv('drop_made',{path:wp}).catch(()=>{});
+  if(t===curTab){flushDraft();TABS.splice(i,1);const nx=TABS[i]||TABS[i-1];curTab=null;if(nx)openTab(nx.f);else{closeDoc();renderTabs()}}
   else{TABS.splice(i,1);renderTabs()}}
 $('#dtabs').addEventListener('click',e=>{
   if(e.target.id==='dtNew'){pick();return}
@@ -1175,7 +1459,7 @@ const okey=f=>f&&(f._path||('f:'+f.name+':'+(f.size||0)));
 const idb=()=>new Promise((res,rej)=>{try{const r=indexedDB.open('pdflite',1);r.onupgradeneeded=()=>r.result.createObjectStore('ocr');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}});
 async function ocrSave(){try{if(!V.ocr||!V.src)return;const db=await idb();db.transaction('ocr','readwrite').objectStore('ocr').put(JSON.parse(JSON.stringify(V.ocr)),okey(V.src))}catch(e){}}
 async function ocrLoad(f){try{const db=await idb(),v=await new Promise(res=>{const q=db.transaction('ocr').objectStore('ocr').get(okey(f));q.onsuccess=()=>res(q.result);q.onerror=()=>res(null)});
-  if(v&&V.src===f&&V.doc&&v.n===V.doc.numPages&&!V.ocr){V.ocr=v;V.cache.clear();paintAll()}}catch(e){}}
+  if(v&&V.src===f&&V.doc&&v.n===V.doc.numPages&&!V.ocr){V.ocr=v;V.cache.clear();pendingText.clear();paintAll()}}catch(e){}}
 function ocrPage(n){const o=V.ocr&&V.ocr.pages&&V.ocr.pages[n];return o&&!o.skip&&o.words&&o.words.length?o:null}
 function ocrChars(o){
   const lines=new Map();for(const w of o.words){if(!lines.has(w.l))lines.set(w.l,[]);lines.get(w.l).push(w)}
@@ -1215,13 +1499,19 @@ function ocrWords(d){
   else for(const w of d.words||[])take(w,Math.round(((w.bbox.y0+w.bbox.y1)/2)/20));
   return out}
 async function ocrRun(pages,lang,note){
-  const doc=await hiDoc(),w=await ocrWorker(lang),res={};
+  /* the engine draws the pages in the app; pdf.js (a copy of the whole file in the page) only on the web */
+  const doc=V.native?null:await hiDoc(),w=await ocrWorker(lang),res={};
   try{
     for(let k=0;k<pages.length;k++){
       if(OCR_STOP)break;const n=pages[k];note('Reading page '+(k+1)+' of '+pages.length+'…');
+      let c=document.createElement('canvas');
+      if(V.native){const W=pageW(n),H=pageH(n),sc=Math.max(1.2,Math.min(3,3600/Math.max(W,H)));
+        const bmp=await rawBitmap(await inv('pdf_render',{page:n-1,width:Math.min(4096,Math.round(W*sc)),prio:2,raw:true}));
+        c.width=bmp.width;c.height=bmp.height;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(bmp,0,0);bmp.close()}
+      else{
       const pg=await doc.getPage(n),v1=pg.getViewport({scale:1});let sc=Math.min(3,3600/Math.max(v1.width,v1.height));sc=Math.max(sc,1.2);
-      const vp=pg.getViewport({scale:sc}),c=document.createElement('canvas');c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);
-      const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);await pg.render({canvasContext:x,viewport:vp}).promise;
+      const vp=pg.getViewport({scale:sc});c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);
+      const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);await pg.render({canvasContext:x,viewport:vp}).promise}
       const r=await w.recognize(c,{},{blocks:true,text:true}),words=ocrWords(r.data),kx=pageW(n)/c.width,ky=pageH(n)/c.height,H=pageH(n);
       res[n]={words:words.map(q=>({t:q.t,c:q.c,l:q.l,b:[q.b[0]*kx,H-q.b[3]*ky,q.b[2]*kx,H-q.b[1]*ky]}))};c.width=c.height=0}
   }finally{try{await w.terminate()}catch(e){}}
@@ -1231,10 +1521,15 @@ async function ocrRun(pages,lang,note){
 let FS=false;
 function toggleDark(on){const d=on===undefined?!document.body.classList.contains('dark'):on;document.body.classList.toggle('dark',d);try{localStorage.pl_dark=d?'1':''}catch(e){}}
 try{if(localStorage.pl_dark)toggleDark(true)}catch(e){}
+/* The phone app: full screen hides Android's status and navigation bars and Rasm's own bars;
+   the ✕ in the corner or the back button brings them back. */
+const PHONE=!!(T&&TOUCH&&!T.updater);
 async function setFull(on){
+  if(PHONE){await inv('phone_immersive',{on}).catch(()=>{});FS=on;document.body.classList.toggle('fs',on);setTimeout(relayout,250);return}
   try{if(T&&T.window&&T.window.getCurrentWindow)await T.window.getCurrentWindow().setFullscreen(on);else if(on)await document.documentElement.requestFullscreen();else if(document.fullscreenElement)await document.exitFullscreen()}
   catch(e){try{if(on)await document.documentElement.requestFullscreen()}catch(_){return}}
   FS=on;document.body.classList.toggle('fs',on);document.body.classList.remove('hdr');setTimeout(relayout,200)}
+if(PHONE){const x=document.createElement('button');x.id='fsX';x.title='Leave full screen';x.setAttribute('aria-label','Leave full screen');x.textContent='✕';x.onclick=()=>setFull(false);document.body.appendChild(x)}
 document.addEventListener('fullscreenchange',()=>{if(!T){FS=!!document.fullscreenElement;document.body.classList.toggle('fs',FS);setTimeout(relayout,200)}});
 document.addEventListener('mousemove',e=>{if(FS)document.body.classList.toggle('hdr',e.clientY<10||!!e.target.closest('header'))});
 (function(){let space=false,pan=null;const v=$('#viewer'),B=document.body;
@@ -1269,33 +1564,83 @@ async function imgToJpeg(f){
   const k=Math.min(1,3000/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(bmp.width*k));c.height=Math.max(1,Math.round(bmp.height*k));
   const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(bmp,0,0,c.width,c.height);if(bmp.close)bmp.close();
   const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.88));return{bytes:new Uint8Array(await b.arrayBuffer()),w:c.width,h:c.height}}
-function showTools(t){if(t)setTab(t);$('#tools').showModal()}
-function setTab(t){tt=t;tfiles=[];document.querySelectorAll('#tools .tt button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));$('#tmsg').textContent='';renderTools()}
+function showTools(t){if(t)setTab(t);else if(!tfiles.length||tfiles.some(f=>f.cur))tfiles=docEntry();renderTools();$('#tools').showModal()}
+/* Tools work on the PDF that is open unless you pick another one (Merge adds files after it). */
+const ONEFILE=['compress','split','rotate','delete','toimg','mark'];
+function docEntry(){return V.doc&&V.src&&(ONEFILE.includes(tt)||tt==='merge')?[{name:V.src.name,size:V.src.size,cur:true}]:[]}
+const errMsg=e=>{const s=e&&typeof e==='object'&&'message' in e?e.message:e;return s==null||s===''?'Something went wrong. Please try again.':String(s)};
+/* bytes of a file in the Tools list (the open document as it is now, a picked path, or a web File) */
+const tbytes=async f=>f.cur?await workBytes():await srcBytes(f);
+/* PDFium does Split, Merge, Rotate and Delete straight from the files (fast, any size) */
+const tnative=()=>T&&!V.noNative&&tfiles.length&&tfiles.every(f=>f.cur?V.native:!!f._path);
+const tpiece=f=>f.cur?{}:{path:f._path};
+const tpages=()=>tfiles[0]&&tfiles[0].cur&&V.doc?V.doc.numPages:0;
+function rangeLabel(g){return g.length===1?String(g[0]+1):g[g.length-1]-g[0]===g.length-1?(g[0]+1)+'-'+(g[g.length-1]+1):g.length+''}
+/* page groups (0-based) for each split option */
+function splitGroups(n){
+  const m=$('#tsplit').value,N=parseInt($('#tsn').value,10),R=(a,b)=>{const r=[];for(let i=a;i<b;i++)r.push(i);return r},by=k=>{const g=[];for(let i=0;i<n;i+=k)g.push(R(i,Math.min(n,i+k)));return g};
+  if(m==='range')return[parseRanges($('#trange').value,n)];
+  if(m==='odd')return[R(0,n).filter(i=>i%2===0)];
+  if(m==='even'){if(n<2)throw Error('This document has only one page');return[R(0,n).filter(i=>i%2===1)]}
+  if(m==='each')return by(1);
+  if((m==='every'||m==='parts')&&!(N>=1))throw Error('Enter a number');
+  if(m==='every')return by(N);
+  const k=Math.min(n,m==='half'?2:m==='parts'?N:+m),base=Math.floor(n/k),extra=n%k,out=[];let a=0;
+  for(let i=0;i<k;i++){const len=base+(i<extra?1:0);out.push(R(a,a+len));a+=len}return out}
+function splitInfo(){
+  const box=$('#tsplitInfo'),n=tpages(),m=$('#tsplit').value;$('#trange').hidden=tt!=='split'||m!=='range';
+  $('#tsn').hidden=!(m==='every'||m==='parts');$('#tsn').placeholder=m==='every'?'Pages in each file':'Number of files';
+  if(!n){box.textContent='';return}
+  try{const g=splitGroups(n);if(m==='range'&&!$('#trange').value.trim())box.textContent=n+' pages in this document';else if(g.length===1)box.textContent=g[0].length+' of '+n+' pages → 1 file';
+    else box.innerHTML='<span>'+n+' pages → '+g.length+' files:</span> <bdi dir="ltr">'+g.slice(0,4).map(rangeLabel).join(', ')+(g.length>4?', …':'')+'</bdi>'}
+  catch(e){box.textContent=m==='range'?n+' pages in this document':''}}
+$('#tsplit').onchange=()=>{if($('#tsplit').value==='parts'||$('#tsplit').value==='every'){$('#tsn').value='';setTimeout(()=>$('#tsn').focus(),0)}splitInfo()};
+$('#tsn').oninput=splitInfo;$('#trange').addEventListener('input',()=>{if(tt==='split')splitInfo()});
+function setTab(t){tt=t;tfiles=docEntry();document.querySelectorAll('#tools .tt button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));$('#tmsg').textContent='';renderTools()}
 function renderTools(){
   if(TD[tt]){$('#tHead').textContent=TD[tt][0];$('#tDesc').textContent=TD[tt][1]}
-  $('#tlist').innerHTML=tfiles.map((f,i)=>'<li><span>'+esc(f.name)+'</span><small>'+kb(f.size)+'</small>'+(tt==='merge'||tt==='images'?'<button data-u="'+i+'">↑</button>':'')+'<button data-x="'+i+'">✕</button></li>').join('');
-  $('#trange').hidden=!['split','rotate','delete','toimg','mark','ocr'].includes(tt);$('#tocrBox').hidden=tt!=='ocr';$('#tdrop').hidden=tt==='ocr';$('#tlist').hidden=tt==='ocr';$('#tlvl').hidden=tt!=='compress';$('#tfmt').hidden=tt!=='toimg';$('#tmkbox').hidden=tt!=='mark';$('#timg').hidden=tt!=='images';$('#tfile').accept=tt==='images'?'.jpg,.jpeg,.png,.webp,.bmp,.gif,image/*':'.pdf,application/pdf';$('#tdrop').textContent=tt==='images'?'Drop photos or images here (JPG, PNG) or click to choose':'Drop PDF files here or click to choose';$('#tang').hidden=tt!=='rotate';
+  $('#tlist').innerHTML=tfiles.map((f,i)=>'<li'+(f.cur?' class="cur"':'')+'><span>'+esc(f.name)+'</span><small>'+(f.cur?'<span>Open document</span>'+(V.doc?' · <bdi>'+V.doc.numPages+'</bdi> <span>'+(V.doc.numPages===1?'page':'pages')+'</span>':''):f.size?kb(f.size):'')+'</small>'+(tt==='merge'||tt==='images'?'<button data-u="'+i+'">↑</button>':'')+'<button data-x="'+i+'">✕</button></li>').join('');
+  $('#trange').hidden=!['split','rotate','delete','toimg','mark','ocr'].includes(tt);$('#tsplitBox').hidden=tt!=='split';$('#tocrBox').hidden=tt!=='ocr';$('#tdrop').hidden=tt==='ocr';$('#tlist').hidden=tt==='ocr';$('#tlvl').hidden=tt!=='compress';$('#tfmt').hidden=tt!=='toimg';$('#tmkbox').hidden=tt!=='mark';$('#timg').hidden=tt!=='images';$('#tfile').accept=tt==='images'?'.jpg,.jpeg,.png,.webp,.bmp,.gif,image/*':'.pdf,application/pdf';$('#tdrop').textContent=tt==='images'?'Drop photos or images here (JPG, PNG) or click to choose':tt==='merge'?(tfiles.length?'Add more PDF files':'Choose PDF files to join'):tfiles.some(f=>f.cur)?'Use a different PDF':TOUCH?'Tap to choose a PDF':'Drop PDF files here or click to choose';$('#tang').hidden=tt!=='rotate';
   $('#trange').placeholder={split:'Pages to extract, e.g. 1-3, 5, 8-10',rotate:'Pages to rotate (empty = all pages), e.g. 1-3, 5',delete:'Pages to delete, e.g. 2, 4-6',toimg:'Pages to save (empty = all pages), e.g. 1-3, 5',mark:'Pages to mark (empty = all pages), e.g. 1-3, 5',ocr:'Pages to read (empty = every page without text), e.g. 1-3, 5'}[tt]||'';
   $('#tocrInfo').textContent=V.doc?'Reads the scanned pages of "'+V.src.name+'" so you can search them (Ctrl+F) and copy text. It runs on your computer; nothing is uploaded.':'Open a PDF first, then come back here.';
   $('#tgo').textContent={compress:'Compress',merge:'Merge',split:'Extract pages',rotate:'Rotate pages',delete:'Delete pages',images:'Create PDF',toimg:'Save as pictures (ZIP)',mark:'Add to PDF',ocr:'Read text (OCR)'}[tt];$('#tgo').disabled=tt==='ocr'?!V.doc:!tfiles.length;
+  $('#tdrop').classList.toggle('slim',tfiles.some(f=>f.cur));
+  if(tt==='split')splitInfo();
 }
 const isImg=n=>/\.(jpe?g|png|webp|bmp|gif)$/i.test(n);
 function addTools(fl){const n=[...fl].filter(f=>tt==='images'?isImg(f.name):isPdf(f.name));tfiles=tt==='merge'||tt==='images'?tfiles.concat(n):n.slice(0,1);renderTools();$('#tmsg').textContent=''}
+/* In the app the file dialogs hand over paths (no copy of a 50 MB file inside the page). A file
+   picked for a one-file tool opens as the current document, so the page count and options apply. */
+async function pickForTools(){
+  if(!T||tt==='images'){$('#tfile').click();return}
+  try{
+    const ps=tt==='merge'?await inv('pick_pdfs'):[await inv('pick_pdf')].filter(Boolean);if(!ps.length)return;
+    if(ONEFILE.includes(tt)){await openNew({name:base(ps[0]),_path:ps[0]});tfiles=docEntry();renderTools();$('#tmsg').textContent='';return}
+    addTools(ps.map(p=>({name:base(p),_path:p})));
+  }catch(e){$('#tmsg').textContent='Error: '+errMsg(e)}}
 $('#bTools').onclick=()=>showTools();
 /* tools: icons in the side list, a title and a line of help for each */
-const TI={compress:'<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',merge:'<path d="M12 3 3 8l9 5 9-5z"/><path d="m3 13 9 5 9-5"/>',split:'<path d="M6 3v18M18 3v18M10 12h4M12 10l2 2-2 2"/>',rotate:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',delete:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',images:'<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="m4 15 4-4 5 5 3-3 4 4"/>',toimg:'<path d="M7 3h7l4 4v14H7z"/><path d="m10 14 2 2 3-4"/>',mark:'<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',ocr:'<path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3M8 12h8"/>'};
+const TI={scan:'<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 9h8M8 12h8M8 15h5"/>',compress:'<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',merge:'<path d="M12 3 3 8l9 5 9-5z"/><path d="m3 13 9 5 9-5"/>',split:'<path d="M6 3v18M18 3v18M10 12h4M12 10l2 2-2 2"/>',rotate:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',delete:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',images:'<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="m4 15 4-4 5 5 3-3 4 4"/>',toimg:'<path d="M7 3h7l4 4v14H7z"/><path d="m10 14 2 2 3-4"/>',mark:'<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',ocr:'<path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3M8 12h8"/>'};
 const TD={compress:['Compress PDF','Make a PDF smaller so it is easier to email or upload.'],merge:['Merge PDFs','Add files in the order you want them joined. Use ↑ to move a file up.'],split:['Split PDF','Save some pages as a new PDF.'],rotate:['Rotate pages','Turn pages that are sideways or upside down.'],delete:['Delete pages','Save a copy without the pages you choose.'],images:['Images to PDF','Turn photos and scans into one PDF.'],toimg:['PDF to images','Save pages as JPG or PNG pictures in a ZIP file.'],mark:['Watermark','Add page numbers and a watermark to every page.'],ocr:['Text from scan','Read the text in scanned pages so you can search and copy it.']};
 document.querySelectorAll('#tools .tt button').forEach(b=>{if(TI[b.dataset.t])b.innerHTML=icon(TI[b.dataset.t])+'<span>'+b.textContent.trim()+'</span>'});
-$('#qtools').onclick=e=>{const b=e.target.closest('[data-t]');if(b)showTools(b.dataset.t)};
+$('#qtools').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;if(b.dataset.t==='scan'){window.scanOpen&&scanOpen();return}showTools(b.dataset.t)};
 /* settings menu: language, license, shortcuts */
 $('#bSet').onclick=e=>{const b=e.currentTarget;if(!$('#pop').hidden){hidePop();return}
-  showPop(b,'<button data-act="lang"><b>'+(LANG==='ar'?'English':'العربية')+'</b><small>Language · اللغة</small></button><button data-set="lic"><b>License and updates</b><small>Trial, license key, version</small></button><button data-set="keys"><b>Keyboard shortcuts</b><small>Press ? any time</small></button>');
+  showPop(b,'<button data-act="lang"><b>'+(LANG==='ar'?'English':'العربية')+'</b><small>Language · اللغة</small></button><button data-set="lic"><b>License and updates</b><small>Trial, license key, version</small></button>'+(TOUCH?'':'<button data-set="keys"><b>Keyboard shortcuts</b><small>Press ? any time</small></button>')+'');
   const p=$('#pop'),r=b.getBoundingClientRect();p.style.left=Math.max(6,Math.min(r.right-p.offsetWidth,innerWidth-p.offsetWidth-6))+'px'};
 $('#pop').addEventListener('click',e=>{const b=e.target.closest('[data-set]');if(!b)return;hidePop();if(b.dataset.set==='lic'){licUI();$('#dLic').showModal()}else $('#dHelp').showModal()});
 $('#tools').addEventListener('close',()=>{OCR_STOP=true});
 const srcBytes=async f=>f._path?new Uint8Array(await inv('read_file',{path:f._path})):new Uint8Array(await f.arrayBuffer());
-const rotMap=f=>{try{return f&&f._path?JSON.parse(localStorage.getItem('rt:'+f._path)||'{}'):{}}catch(e){return{}}};
-function setRotMap(f,m){try{if(!f||!f._path)return;if(Object.keys(m).length)localStorage.setItem('rt:'+f._path,JSON.stringify(m));else localStorage.removeItem('rt:'+f._path)}catch(e){}}
+/* The working copy on screen: changed bytes (pdf-lib edits), the copy the engine made after page
+   edits, or the file itself. */
+const workBytes=async()=>V.rotBytes||(V.workPath?new Uint8Array(await inv('read_file',{path:V.workPath})):await srcBytes(V.src));
+/* Only page edits made by the engine and nothing else: its copy is saved as it is. (Not a copy
+   that markup was taken out of: that markup would still be in its bytes.) */
+const pagesOnly=()=>!!V.workPath&&!V.taken&&!V.ann.length&&!V.cal.def&&!Object.keys(V.cal.pages||{}).length&&!(typeof formDirty==='function'&&formDirty());
+const rotationKey=file=>file&&(file._path||draftKeys.get(file));
+const rotMap=file=>{try{return JSON.parse(localStorage.getItem('rt:'+rotationKey(file))||'{}')}catch(e){return{}}};
+function setRotMap(file,map){const key=rotationKey(file);if(!key)return;
+  try{if(Object.keys(map).length)localStorage.setItem('rt:'+key,JSON.stringify(map));else localStorage.removeItem('rt:'+key)}catch(e){}}
 async function applyRot(bytes,map){const pdf=await PDFDocument.load(bytes,{ignoreEncryption:true});if(pdf.isEncrypted)throw Error('encrypted');
   for(const n of Object.keys(map)){const pg=pdf.getPages()[n-1];if(pg)pg.setRotation(degrees((((pg.getRotation().angle+map[n])%360)+360)%360))}
   return new Uint8Array(await pdf.save({useObjectStreams:true}))}
@@ -1316,9 +1661,10 @@ function rotAnns(n,dir,w,h){
 }
 async function rotatePage(dir){
   if(!V.doc||!V.src||licLocked)return;const n=V.cur;
-  if(V.pageOps&&V.pageOps.length)return pageEdit({k:'rot',n,deg:dir},'Page '+n+' rotated');
+  /* the app: a page edit like the others (done by the engine for big files) */
+  if(V.native||(V.pageOps&&V.pageOps.length))return pageEdit({k:'rot',n,deg:dir},'Page '+n+' rotated');
   try{
-    const base=V.rotBytes||await srcBytes(V.src),pdf=await PDFDocument.load(base,{ignoreEncryption:true});
+    const base=await workBytes(),pdf=await PDFDocument.load(base,{ignoreEncryption:true});
     if(pdf.isEncrypted){toast('Password-protected PDFs cannot be rotated here',3500);return}
     const pg=pdf.getPages()[n-1];pg.setRotation(degrees((((pg.getRotation().angle+dir)%360)+360)%360));
     const out=new Uint8Array(await pdf.save({useObjectStreams:true})),w=pageW(n),h=pageH(n);
@@ -1328,14 +1674,14 @@ async function rotatePage(dir){
     rotAnns(n,dir,w,h);rotOcr(n,dir,w,h);V.undo=[];V.redo=[];V.selId=null;
     const rm=rotMap(V.src);rm[n]=(((rm[n]||0)+dir)%360+360)%360;if(!rm[n])delete rm[n];setRotMap(V.src,rm);
     if(V.doc&&V.doc.destroy)V.doc.destroy();
-    Object.assign(V,{doc,sizes,base:b,rotBytes:out,sel:null,hits:[],hi:-1});V.cache.clear();
+    Object.assign(V,{doc,sizes,base:b,rotBytes:out,sel:null,hits:[],hi:-1});V.cache.clear();pendingText.clear();
     fitScale();build();goTo(n);buildSide();V.dirty=true;persist();updateSave();updateHistoryUi();
     toast('Page '+n+' rotated · Save copy to keep it in a PDF',3500);
   }catch(e){toast('Could not rotate: '+(e.message||e),4000)}
 }
 $('#bRotL').onclick=()=>rotatePage(-90);$('#bRotR').onclick=()=>rotatePage(90);$('#tX').onclick=()=>$('#tools').close();
-document.querySelector('#tools .tt').onclick=e=>{const b=e.target.closest('[data-t]');if(b)setTab(b.dataset.t)};
-$('#tdrop').onclick=()=>$('#tfile').click();
+document.querySelector('#tools .tt').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;if(b.dataset.t==='scan'){$('#tools').close();window.scanOpen&&scanOpen();return}setTab(b.dataset.t)};
+$('#tdrop').onclick=pickForTools;
 $('#tfile').onchange=e=>{addTools(e.target.files);e.target.value=''};
 $('#tlist').onclick=e=>{const x=e.target.dataset.x,u=e.target.dataset.u;if(x!=null)tfiles.splice(+x,1);if(u!=null&&+u>0)[tfiles[u-1],tfiles[u]]=[tfiles[u],tfiles[u-1]];renderTools()};
 
@@ -1386,9 +1732,31 @@ function makeZip(files){
   const all=[...parts,...cd,new Uint8Array(e.buffer)],out=new Uint8Array(all.reduce((n,a)=>n+a.length,0));let o=0;for(const a of all){out.set(a,o);o+=a.length}return out}
 function parseRanges(s,max){const out=[];for(const p of s.split(',')){const m=p.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);if(!m)throw Error('Invalid range: '+p);let a=+m[1],b=+(m[2]||m[1]);if(a<1||b>max||a>b)throw Error('Out of range: '+p+' (document has '+max+' pages)');for(let i=a;i<=b;i++)out.push(i-1)}if(!out.length)throw Error('Enter page numbers');return out}
 let lastSaved=null;
+/* several files from one tool run (split into parts): open or save each, or all in one ZIP */
+let tparts=[];
+function showParts(msg,head,parts){tparts=parts;
+  msg.innerHTML=head+'<ul class="parts">'+parts.map((p,i)=>'<li><span>'+esc(p.name)+'</span><small><bdi>'+p.n+'</bdi> <span>'+(p.n===1?'page':'pages')+'</span></small>'+(p.path?'<button data-po="'+i+'">Open</button>':'')+'<button data-ps="'+i+'">Save</button></li>').join('')+'</ul><button id="tZip" class="pri">Save all in one ZIP</button>'}
+$('#tmsg').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+  try{
+    if(b.dataset.po!=null){const p=tparts[+b.dataset.po];$('#tools').close();openTab({name:p.name,_path:p.path});return}
+    if(b.dataset.ps!=null){const p=tparts[+b.dataset.ps];
+      if(p.path){const to=await inv('pick_save',{name:p.name,label:'PDF',ext:'pdf'});if(!to)return;await inv('copy_out',{from:p.path,to})}
+      else await save(p.bytes,p.name);
+      b.textContent='Saved ✓';return}
+    if(b.id==='tZip'){b.disabled=true;b.textContent='Working…';const bn=(tparts[0].base||'parts');
+      /* in the app the engine writes the ZIP straight from the part files, never through the page */
+      if(T&&tparts.every(p=>p.path)){const to=await inv('pick_save',{name:bn+'-split.zip',label:'ZIP archive',ext:'zip'});if(!to)throw Error('Save cancelled');
+        await inv('zip_files',{files:tparts.map(p=>[p.path,p.name]),to});b.textContent='Saved ✓';return}
+      const files=[];
+      for(const p of tparts)files.push({name:p.name,data:p.path?new Uint8Array(await inv('read_file',{path:p.path})):p.bytes});
+      await save(makeZip(files),bn+'-split.zip',{ext:'zip',label:'ZIP archive',mime:'application/zip'});b.textContent='Saved ✓'}
+  }catch(err){const s=errMsg(err);if(s!=='Save cancelled')toast('Error: '+s,5000);if(b.id==='tZip'){b.disabled=false;b.textContent='Save all in one ZIP'}}});
+/* one PDF made by the engine: ask where first, then write it there */
+async function nativeOne(job){const to=await inv('pick_save',{name:job.name,label:'PDF',ext:'pdf'});if(!to)throw Error('Save cancelled');
+  const r=await inv('pdf_make',{jobs:[Object.assign({},job,{out:to})]});lastSaved={path:r[0][0],name:base(r[0][0]),bytes:null};return r[0][1]}
 function openSaved(s){if(s)openTab(s.path?{name:s.name,_path:s.path}:new File([s.bytes],s.name,{type:'application/pdf'}))}
 async function save(bytes,name,ft){ft=ft||{ext:'pdf',label:'PDF',mime:'application/pdf'};const pdf=ft.ext==='pdf';
-  if(T){const p=await inv('pick_save',{name,label:ft.label,ext:ft.ext});if(!p)throw Error('Save cancelled');await T.core.invoke('write_file',new Uint8Array(bytes),{headers:{path:encodeURIComponent(p)}});const r={path:p,name:base(p),bytes:null};if(pdf)lastSaved=r;return r}
+  if(T){const p=await inv('pick_save',{name,label:ft.label,ext:ft.ext});if(!p)throw Error('Save cancelled');await T.core.invoke('write_file',await rawBody(new Uint8Array(bytes)),{headers:{path:encodeURIComponent(p)}});const r={path:p,name:base(p),bytes:null};if(pdf)lastSaved=r;return r}
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:ft.mime}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);const r={path:null,name,bytes:new Uint8Array(bytes)};if(pdf)lastSaved=r;return r}
 $('#tgo').onclick=async()=>{
   if(licLocked)return;
@@ -1401,13 +1769,14 @@ $('#tgo').onclick=async()=>{
       if(tfiles.length<2)throw Error('Add at least 2 files');
       const out=await PDFDocument.create();
       const rebuilt=[];
+      if(tnative()){const n=await nativeOne({name:'merged.pdf',pieces:tfiles.map(tpiece)});doneMsg('<b>Done.</b> '+tfiles.length+' files merged.');useOne();$('#tgo').disabled=false;return}
       for(const f of tfiles){
-        const buf=await f.arrayBuffer();
+        const buf=await tbytes(f);
         try{const d=await PDFDocument.load(buf,{ignoreEncryption:true,throwOnInvalidObject:false});(await out.copyPages(d,d.getPageIndices())).forEach(p=>out.addPage(p))}
         catch(e1){
           /* odd PDF structure: rebuild this file page by page from its picture so the merge still works */
           msg.textContent='Working… repairing '+f.name;
-          const doc=await pj().getDocument({data:new Uint8Array(buf.slice(0))}).promise;
+          const doc=await pj().getDocument({data:buf.slice(0)}).promise;
           for(let i=1;i<=doc.numPages;i++){
             const pg=await doc.getPage(i),v1=pg.getViewport({scale:1}),sc=Math.min(2.2,4000/Math.max(v1.width,v1.height)),vp=pg.getViewport({scale:sc}),c=document.createElement('canvas');
             c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
@@ -1431,12 +1800,25 @@ $('#tgo').onclick=async()=>{
       const nm=tfiles.length===1?tfiles[0].name.replace(/\.[^.]+$/,'')+'.pdf':'images.pdf';
       await save(await out.save({useObjectStreams:true}),nm);doneMsg('<b>Done.</b> '+tfiles.length+(tfiles.length===1?' image':' images')+' turned into a PDF.');
     }else if(tt==='split'){
-      const f=tfiles[0],d=await PDFDocument.load(await f.arrayBuffer(),{ignoreEncryption:true});
-      const idx=parseRanges($('#trange').value,d.getPageCount()),out=await PDFDocument.create();
-      (await out.copyPages(d,idx)).forEach(p=>out.addPage(p));
-      await save(await out.save({useObjectStreams:true}),f.name.replace(/\.pdf$/i,'')+'-extract.pdf');doneMsg('<b>Done.</b> '+idx.length+' pages extracted.');
+      const f=tfiles[0],bn=f.name.replace(/\.pdf$/i,''),nm=g=>bn+'-'+(g.length===1?'p'+(g[0]+1):g[g.length-1]-g[0]===g.length-1?'p'+(g[0]+1)+'-'+(g[g.length-1]+1):'part')+'.pdf';
+      if(tnative()){
+        const groups=splitGroups(tpages());
+        if(groups.length===1){const n=await nativeOne({name:groups[0].length===tpages()?bn+'-copy.pdf':nm(groups[0]),pieces:[{pages:groups[0]}]});doneMsg('<b>Done.</b> '+n+' pages extracted.')}
+        else{const parts=[];
+          for(let i=0;i<groups.length;i+=200){msg.textContent='Working… file '+(i+1)+' of '+groups.length;
+            const r=await inv('pdf_make',{jobs:groups.slice(i,i+200).map(g=>({name:nm(g),pieces:[{pages:g}]}))});r.forEach(([p,n])=>parts.push({path:p,name:base(p),n,base:bn}))}
+          showParts(msg,'<p><b>Done.</b> '+parts.length+' files made.</p>',parts)}
+      }else{
+        const d=await PDFDocument.load(await tbytes(f),{ignoreEncryption:true}),groups=splitGroups(d.getPageCount()),parts=[];
+        for(let i=0;i<groups.length;i++){if(groups.length>1)msg.textContent='Working… file '+(i+1)+' of '+groups.length;
+          const out=await PDFDocument.create();(await out.copyPages(d,groups[i])).forEach(p=>out.addPage(p));parts.push({bytes:await out.save({useObjectStreams:true}),name:nm(groups[i]),n:groups[i].length,base:bn})}
+        if(parts.length===1){await save(parts[0].bytes,parts[0].name);doneMsg('<b>Done.</b> '+parts[0].n+' pages extracted.')}
+        else showParts(msg,'<p><b>Done.</b> '+parts.length+' files made.</p>',parts)}
     }else if(tt==='rotate'){
-      const f=tfiles[0],d=await PDFDocument.load(await f.arrayBuffer(),{ignoreEncryption:true});
+      const f=tfiles[0];
+      if(tnative()){const n=tpages(),idx=$('#trange').value.trim()?parseRanges($('#trange').value,n):[...Array(n).keys()];
+        await nativeOne({name:f.name.replace(/\.pdf$/i,'')+'-rotated.pdf',pieces:[{}],turn:+$('#tang').value,turnPages:idx});doneMsg('<b>Done.</b> '+idx.length+(idx.length===1?' page':' pages')+' rotated.');useOne();$('#tgo').disabled=false;return}
+      const d=await PDFDocument.load(await tbytes(f),{ignoreEncryption:true});
       const idx=$('#trange').value.trim()?parseRanges($('#trange').value,d.getPageCount()):d.getPageIndices(),ang=+$('#tang').value;
       idx.forEach(i=>{const pg=d.getPage(i);pg.setRotation(degrees(((pg.getRotation().angle+ang)%360+360)%360))});
       await save(await d.save({useObjectStreams:true}),f.name.replace(/\.pdf$/i,'')+'-rotated.pdf');doneMsg('<b>Done.</b> '+idx.length+(idx.length===1?' page':' pages')+' rotated.');
@@ -1454,7 +1836,7 @@ $('#tgo').onclick=async()=>{
       let extra='';
       if($('#tocrPdf').checked){
         msg.textContent='Building the searchable PDF…';
-        const bytes=V.rotBytes||await srcBytes(V.src),d=await PDFDocument.load(bytes,{ignoreEncryption:true}),font=await d.embedFont(StandardFonts.Helvetica);let used=0;
+        const bytes=await workBytes(),d=await PDFDocument.load(bytes,{ignoreEncryption:true}),font=await d.embedFont(StandardFonts.Helvetica);let used=0;
         for(const n of Object.keys(got)){const pg=d.getPage(n-1);
           for(const w of got[n].words){
             let ok=true;try{font.widthOfTextAtSize(w.t,10)}catch(e){ok=false}if(!ok)continue;
@@ -1464,20 +1846,28 @@ $('#tgo').onclick=async()=>{
         extra='<br><small>The copy has '+used+' searchable words (English letters and numbers).</small>'}
       doneMsg('<b>Done.</b> Read '+Object.keys(got).length+(Object.keys(got).length===1?' page':' pages')+', '+words+' words found.'+(skipped?' '+skipped+' pages already had text.':'')+'<br><small>Press Ctrl+F to search, or select text with the mouse.</small>'+extra);
     }else if(tt==='toimg'){
-      const f=tfiles[0],bn=f.name.replace(/\.pdf$/i,''),doc=await pj().getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;
+      const f=tfiles[0],bn=f.name.replace(/\.pdf$/i,''),eng=f.cur&&V.native&&T,doc=eng?V.doc:await pj().getDocument({data:await tbytes(f)}).promise;
       const idx=$('#trange').value.trim()?parseRanges($('#trange').value,doc.numPages):[...Array(doc.numPages).keys()],fm=$('#tfmt').value,dpi=fm==='h'?220:150,png=fm==='p',files=[];
+      if(eng){/* the engine draws each page and writes it into the ZIP: nothing piles up in the page */
+        const to=await inv('pick_save',{name:bn+'-images.zip',label:'ZIP archive',ext:'zip'});if(!to)throw Error('Save cancelled');
+        const n=await inv('pages_zip',{pages:idx.map(i=>[i,Math.min(4096,Math.round(V.sizes[i][0]*dpi/72))]),png,base:bn,to});
+        doneMsg('<b>Done.</b> '+n+(n===1?' picture':' pictures')+' saved in a ZIP file.');useOne();$('#tgo').disabled=false;return}
       for(let k=0;k<idx.length;k++){
         msg.textContent='Working… page '+(k+1)+' of '+idx.length;
+        if(eng){/* the engine draws the page; no second copy of the document in the page */
+          const w=Math.min(4096,Math.round(V.sizes[idx[k]][0]*dpi/72)),buf=await inv('pdf_render',{page:idx[k],width:w,prio:2});let data=new Uint8Array(buf);
+          if(!png){const bmp=await createImageBitmap(new Blob([data],{type:'image/png'})),c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(bmp,0,0);bmp.close();data=new Uint8Array(await (await new Promise(r=>c.toBlob(r,'image/jpeg',.9))).arrayBuffer());c.width=c.height=0}
+          files.push({name:bn+'-'+String(idx[k]+1).padStart(3,'0')+(png?'.png':'.jpg'),data});continue}
         const pg=await doc.getPage(idx[k]+1),v1=pg.getViewport({scale:1});let sc=dpi/72;const mx=Math.max(v1.width,v1.height)*sc;if(mx>6000)sc*=6000/mx;
         const vp=pg.getViewport({scale:sc}),c=document.createElement('canvas');c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);
         const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);await pg.render({canvasContext:x,viewport:vp}).promise;
         const bl=await new Promise(r=>c.toBlob(r,png?'image/png':'image/jpeg',.9));
         files.push({name:bn+'-'+String(idx[k]+1).padStart(3,'0')+(png?'.png':'.jpg'),data:new Uint8Array(await bl.arrayBuffer())});c.width=c.height=0;
       }
-      if(doc.destroy)doc.destroy();
+      if(!eng&&doc.destroy)doc.destroy();
       await save(makeZip(files),bn+'-images.zip',{ext:'zip',label:'ZIP archive',mime:'application/zip'});doneMsg('<b>Done.</b> '+files.length+(files.length===1?' picture':' pictures')+' saved in a ZIP file.');
     }else if(tt==='mark'){
-      const f=tfiles[0],d=await PDFDocument.load(await f.arrayBuffer(),{ignoreEncryption:true}),num=$('#mkNum').checked,wm=$('#mkWm').value.trim();
+      const f=tfiles[0],d=await PDFDocument.load(await tbytes(f),{ignoreEncryption:true}),num=$('#mkNum').checked,wm=$('#mkWm').value.trim();
       if(!num&&!wm)throw Error('Tick page numbers, type a watermark, or both');
       const idx=$('#trange').value.trim()?parseRanges($('#trange').value,d.getPageCount()):d.getPageIndices(),font=await d.embedFont(StandardFonts.Helvetica),bold=await d.embedFont(StandardFonts.HelveticaBold),total=d.getPageCount();
       if(wm){try{bold.widthOfTextAtSize(wm,10)}catch(e){throw Error('The watermark can only use English letters, numbers and common symbols')}}
@@ -1490,21 +1880,24 @@ $('#tgo').onclick=async()=>{
       }
       await save(await d.save({useObjectStreams:true}),f.name.replace(/\.pdf$/i,'')+'-marked.pdf');doneMsg('<b>Done.</b> '+idx.length+(idx.length===1?' page':' pages')+' updated.');
     }else if(tt==='delete'){
-      const f=tfiles[0],d=await PDFDocument.load(await f.arrayBuffer(),{ignoreEncryption:true});
+      const f=tfiles[0];
+      if(tnative()){const n=tpages(),del=new Set(parseRanges($('#trange').value,n));if(del.size>=n)throw Error('You cannot delete every page');
+        await nativeOne({name:f.name.replace(/\.pdf$/i,'')+'-edited.pdf',pieces:[{pages:[...Array(n).keys()].filter(i=>!del.has(i))}]});doneMsg('<b>Done.</b> '+del.size+(del.size===1?' page':' pages')+' deleted.');useOne();$('#tgo').disabled=false;return}
+      const d=await PDFDocument.load(await tbytes(f),{ignoreEncryption:true});
       const idx=[...new Set(parseRanges($('#trange').value,d.getPageCount()))].sort((a,b)=>b-a);
       if(idx.length>=d.getPageCount())throw Error('You cannot delete every page');
       idx.forEach(i=>d.removePage(i));dropUnreachable(d);/* otherwise the deleted pages stay hidden in the file */
       await save(await d.save({useObjectStreams:true}),f.name.replace(/\.pdf$/i,'')+'-edited.pdf');doneMsg('<b>Done.</b> '+idx.length+(idx.length===1?' page':' pages')+' deleted.');
     }else{
-      const f=tfiles[0],d=await PDFDocument.load(await f.arrayBuffer(),{ignoreEncryption:true,updateMetadata:false});
+      const f=tfiles[0],src=await tbytes(f),fsz=src.length,d=await PDFDocument.load(src,{ignoreEncryption:true,updateMetadata:false});
       const L=$('#tlvl').value==='s'?[0.5,1400]:[0.7,2000];const ni=await recompress(d,L[0],L[1]);
       d.setTitle('');d.setAuthor('');d.setSubject('');d.setKeywords([]);d.setProducer('');d.setCreator('');
       const b=await d.save({useObjectStreams:true});
-      if(b.length>=f.size){msg.innerHTML='<b>Already optimized</b> — no JPEG images to shrink in this file.'}
-      else{await save(b,f.name.replace(/\.pdf$/i,'')+'-small.pdf');doneMsg('<b>Done.</b> '+kb(f.size)+' → '+kb(b.length)+' (saved '+Math.round(100-b.length/f.size*100)+'%, '+ni+' images optimized)')}
+      if(b.length>=fsz){msg.innerHTML='<b>Already optimized</b> — no JPEG images to shrink in this file.'}
+      else{await save(b,f.name.replace(/\.pdf$/i,'')+'-small.pdf');doneMsg('<b>Done.</b> '+kb(fsz)+' → '+kb(b.length)+' (saved '+Math.round(100-b.length/fsz*100)+'%, '+ni+' images optimized)')}
     }
     useOne();
-  }catch(e){msg.textContent='Error: '+e.message}
+  }catch(e){const s=errMsg(e);msg.textContent=s==='Save cancelled'?'':'Error: '+s}
   $('#tgo').disabled=!tfiles.length;
 };
 
@@ -1517,22 +1910,60 @@ if(T){
     else if(o.length){for(const p of o)await openNew({name:base(p),_path:p})}
   }
   T.event.listen('files-ready',pull);pull();
+  /* Android: files other apps open with Rasm ("Open with", "Share") arrive through the inbox;
+     big ones take a moment to copy, so keep looking while a copy runs */
+  let inT=0,inSeen=0;
+  async function inbox(){clearTimeout(inT);let r;try{r=await inv('phone_inbox')}catch(e){return}
+    if(r.busy.length){toast('Getting '+r.busy[0]+'…',0);inSeen=1;inT=setTimeout(inbox,400)}else if(inSeen&&!r.files.length){inSeen=0;toast('')}
+    r.errors.forEach(e=>toast('Could not open the file: '+e,6000));
+    for(const p of r.files){inSeen=0;try{$('#tools').open&&$('#tools').close()}catch(e){}await openNew({name:base(p),_path:p})}}
+  if(TOUCH){inbox();document.addEventListener('visibilitychange',()=>{if(!document.hidden)inbox()});window.addEventListener('focus',inbox)}
+  /* Android back button: close what is on top (a dialog, a menu, the markup bar, find, the
+     sidebar) before leaving; leaving keeps Rasm running in the background like other apps */
+  if(TOUCH&&T.app&&T.app.onBackButtonPress)T.app.onBackButtonPress(()=>{
+    const dl=[...document.querySelectorAll('dialog[open]')].pop();
+    if(dl&&dl.id==='scan'&&window.scanBack){scanBack();return}
+    if(dl){if(!(dl.id==='dLic'&&licLocked)&&!(dl.id==='dUpd'&&updBusy)){dl.close();return}}
+    else if(!$('#pop').hidden){hidePop();return}
+    else if(FS){setFull(false);return}
+    else if(document.body.classList.contains('home')&&V.doc){setHome(false);return}
+    else if(document.querySelector('textarea.ed')){document.activeElement&&document.activeElement.blur();return}
+    else if(V.pending||V.draft||V.op){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));return}
+    else if(document.body.classList.contains('mkon')){$('#bMk').click();return}
+    else if(!$('#findbar').hidden){hideFind();return}
+    else if(V.doc&&!$('#side').hidden){toggleSide();return}
+    flushMarks();inv('phone_to_back').catch(()=>{})}).catch(()=>{});
+  T.event.listen('zip-progress',e=>{const[a,n]=e.payload||[];if(n>1)toast(a<n?'Working… file '+a+' of '+n:'',0)});
+  T.event.listen('phone-copy',e=>toast('Getting '+(e.payload||'the file')+'…',0));
   T.event.listen('tauri://drag-drop',e=>dropPaths((e.payload&&e.payload.paths)||[]));
 }
 showRecent();renderTools();
 
 /* ---------- language: English / العربية ---------- */
 const AR={
+// tools on the open document, split options, phone
+'This file can\'t be changed where it came from. Choose where to save it.':'لا يمكن تعديل هذا الملف في مكانه الأصلي. اختر مكان حفظه.',
+'Tap Install to finish the update.':'اضغط «تثبيت» لإكمال التحديث.','Allow Rasm to install updates on the screen that opened, then tap Update now again.':'اسمح لـ Rasm بتثبيت التحديثات في الشاشة التي فُتحت، ثم اضغط «تحديث الآن» مرة أخرى.','Open document':'المستند المفتوح','page':'صفحة','pages':'صفحات','Use a different PDF':'استخدم ملف PDF آخر','Tap to choose a PDF':'اضغط لاختيار ملف PDF','Add more PDF files':'إضافة ملفات PDF أخرى','Choose PDF files to join':'اختر ملفات PDF لدمجها',
+'Pages I choose':'صفحات أختارها','In half (2 files)':'نصفين (ملفان)','In thirds (3 files)':'ثلاثة أجزاء (3 ملفات)','In quarters (4 files)':'أربعة أرباع (4 ملفات)','Into equal parts…':'أجزاء متساوية…','Every few pages…':'كل عدد من الصفحات…','Every page on its own':'كل صفحة في ملف','Odd pages':'الصفحات الفردية','Even pages':'الصفحات الزوجية','How to split':'طريقة التقسيم',
+'Pages in each file':'عدد الصفحات في كل ملف','Number of files':'عدد الملفات','Enter a number':'أدخل رقماً','This document has only one page':'هذا المستند فيه صفحة واحدة فقط',
+'Save all in one ZIP':'حفظ الكل في ملف ZIP واحد','Saved ✓':'تم الحفظ ✓','Something went wrong. Please try again.':'حدث خطأ. حاول مرة أخرى.','Markup':'التعليقات','Markup tools':'أدوات التعليق','Done':'تم','More':'المزيد',
+'Compare drawings':'مقارنة المخططات','Original PDF':'الملف الأصلي','Revised PDF':'الملف المعدّل','Side by side':'جنباً إلى جنب','Overlay':'تراكب','Opacity':'الشفافية','Choose two PDF files':'اختر ملفي PDF','Original page':'صفحة الملف الأصلي','Revised page':'صفحة الملف المعدّل','Comparison mode':'عرض المقارنة',
 // redesign (home, tools, settings)
-'Open a PDF to get started':'افتح ملف PDF للبدء','View, mark up, sign and fix PDFs. Everything stays on this computer.':'اعرض ملفات PDF وعلّق عليها ووقّعها وأصلحها. كل شيء يبقى على هذا الجهاز.','Drop a PDF here':'أفلت ملف PDF هنا','or':'أو','Choose a file':'اختر ملفاً','Ctrl+O':'Ctrl+O','Keyboard shortcuts':'اختصارات لوحة المفاتيح','Quick tools':'أدوات سريعة','Recent':'الأخيرة','Clear list':'مسح القائمة',
+'Open a PDF to get started':'افتح ملف PDF للبدء','View, mark up, sign and fix PDFs. Everything stays on this device.':'اعرض ملفات PDF وعلّق عليها ووقّعها وأصلحها. كل شيء يبقى على هذا الجهاز.','Drop a PDF here':'أفلت ملف PDF هنا','Tap to open a PDF':'اضغط لفتح ملف PDF','or':'أو','Choose a file':'اختر ملفاً','Ctrl+O':'Ctrl+O','Keyboard shortcuts':'اختصارات لوحة المفاتيح','Quick tools':'أدوات سريعة','Recent':'الأخيرة','Clear list':'مسح القائمة',
+'My Library':'مكتبتي','+ Add books':'+ إضافة كتب','All':'الكل','Reading':'قيد القراءة','Finished':'المنتهية','Done reading':'انتهيت منه','Not started':'لم تبدأ بعد','File not found':'الملف غير موجود','Book options':'خيارات الكتاب',
+'Mark as finished':'تعليمه كمنتهٍ','Moves it to Finished':'ينقله إلى المنتهية','Mark as not finished':'إلغاء علامة الانتهاء','Back to Reading':'يعود إلى قيد القراءة','Start over':'البدء من جديد','Next time it opens on page 1':'يفتح من الصفحة 1 في المرة القادمة',
+'Remove from library':'إزالة من المكتبة','The original file stays where it is':'يبقى الملف الأصلي في مكانه','Removed from My Library':'تمت الإزالة من مكتبتي','Added to My Library':'تمت الإضافة إلى مكتبتي','Already in My Library':'موجود في مكتبتي من قبل',
+'Finished! Marked as finished in My Library':'أحسنت! انتهيت من الكتاب وتم تعليمه كمنتهٍ في مكتبتي','Add to My Library':'إضافة إلى مكتبتي','Keep track of where you stop':'تابع أين توقفت','In My Library':'في مكتبتي','Open My Library':'افتح مكتبتي',
+'Every book here is finished.':'كل الكتب هنا منتهية.','No finished books yet.':'لا توجد كتب منتهية بعد.','Add your books to see their covers here and keep track of where you stopped in each.':'أضف كتبك لترى أغلفتها هنا وتتابع أين توقفت في كل منها.',
+'This book\'s file was moved or deleted. Remove it, then add it again from its new place.':'نُقل ملف هذا الكتاب أو حُذف. أزله من المكتبة ثم أضفه مرة أخرى من مكانه الجديد.',
 'Make a PDF smaller':'تصغير حجم ملف PDF','Join several PDFs':'دمج عدة ملفات PDF','Pull out pages':'استخراج صفحات','Images to PDF':'صور إلى PDF','Photos and scans':'صور ومستندات ممسوحة','PDF to images':'PDF إلى صور','Save pages as JPG or PNG':'حفظ الصفحات بصيغة JPG أو PNG','Page numbers and stamps':'أرقام الصفحات والعلامات','Text from scan':'نص من مسح ضوئي','OCR, English and Arabic':'تعرّف على النص، عربي وإنجليزي','Rotate pages':'تدوير الصفحات','Turn pages the right way':'اضبط اتجاه الصفحات','Delete pages':'حذف الصفحات',
 'Compress PDF':'ضغط PDF','Merge PDFs':'دمج ملفات PDF','Split PDF':'تقسيم PDF','Make a PDF smaller so it is easier to email or upload.':'صغّر حجم ملف PDF ليسهل إرساله أو رفعه.','Add files in the order you want them joined. Use ↑ to move a file up.':'أضف الملفات بالترتيب الذي تريد دمجها به. استخدم ↑ لتحريك ملف للأعلى.','Save some pages as a new PDF.':'احفظ بعض الصفحات في ملف PDF جديد.','Turn pages that are sideways or upside down.':'دوّر الصفحات المائلة أو المقلوبة.','Save a copy without the pages you choose.':'احفظ نسخة بدون الصفحات التي تختارها.','Turn photos and scans into one PDF.':'حوّل الصور والمستندات الممسوحة إلى ملف PDF واحد.','Save pages as JPG or PNG pictures in a ZIP file.':'احفظ الصفحات كصور JPG أو PNG في ملف ZIP.','Add page numbers and a watermark to every page.':'أضف أرقام الصفحات وعلامة مائية إلى كل صفحة.','Read the text in scanned pages so you can search and copy it.':'اقرأ النص في الصفحات الممسوحة لتتمكن من البحث فيه ونسخه.',
 'Settings':'الإعدادات','License and updates':'الترخيص والتحديثات','Trial, license key, version':'التجربة ومفتاح الترخيص والإصدار','Press ? any time':'اضغط ? في أي وقت','Compress, merge, split and more':'ضغط ودمج وتقسيم والمزيد','Zoom out':'تصغير','Zoom in':'تكبير','Undo':'تراجع','Redo':'إعادة','Close':'إغلاق',
 // header, menus
-'Open':'فتح','Tools':'الأدوات','Print':'طباعة','Find':'بحث','Save as':'حفظ باسم','Save':'حفظ','Save your markup and changes into this PDF (Ctrl+S)':'احفظ علاماتك وتغييراتك في هذا الملف (Ctrl+S)','Save as… a new PDF file (Ctrl+Shift+S)':'حفظ باسم… ملف PDF جديد (Ctrl+Shift+S)','Redact':'تنقيح','Redact: draw boxes over text or pictures to remove for good, then Apply':'تنقيح: ارسم مربعات فوق النص أو الصور لإزالتها نهائياً، ثم اضغط تطبيق','Apply redactions':'تطبيق التنقيح','Crop: drag a box around the part of the page to keep':'قص: اسحب مربعاً حول الجزء الذي تريد إبقاءه من الصفحة','Crop pages':'قص الصفحات','Add or remove a password':'إضافة كلمة مرور أو إزالتها','Add a password':'إضافة كلمة مرور','Remove the password':'إزالة كلمة المرور','Also block printing and copying text':'منع الطباعة ونسخ النص أيضاً','New password':'كلمة مرور جديدة','Current password':'كلمة المرور الحالية','Type it again':'اكتبها مرة أخرى','Add password':'إضافة كلمة المرور','Remove password':'إزالة كلمة المرور','Rotate left':'تدوير لليسار','Rotate right':'تدوير لليمين','Move up':'نقل لأعلى','Move down':'نقل لأسفل','Insert blank page after':'إدراج صفحة فارغة بعدها','Insert pages from a PDF after…':'إدراج صفحات من ملف PDF بعدها…','Delete page':'حذف الصفحة','Page options: rotate, move, insert, delete':'خيارات الصفحة: تدوير، نقل، إدراج، حذف','Passwords are available in the Windows app.':'كلمات المرور متاحة في تطبيق ويندوز.','Save to keep these page changes':'احفظ الملف للاحتفاظ بتغييرات الصفحات','Drag a box around the part of the page to keep':'اسحب مربعاً حول الجزء الذي تريد إبقاءه من الصفحة','Redacting…':'جارٍ التنقيح…','Redacted · Save to keep it':'تم التنقيح · احفظ الملف للاحتفاظ به','Markup tools':'أدوات التعليق','Save as…':'حفظ باسم…','Sidebar':'اللوحة الجانبية','Pages':'الصفحات','Bookmarks':'الإشارات المرجعية','Markups':'التعليقات والعلامات','Shortcuts':'الاختصارات',
+'Open':'فتح','Tools':'الأدوات','Print':'طباعة','Share':'مشاركة','Save first so the shared copy has your changes':'احفظ أولاً حتى تحتوي النسخة المشاركة على تعديلاتك','This file cannot be shared. Save it first.':'لا يمكن مشاركة هذا الملف. احفظه أولاً.','Find':'بحث','Save as':'حفظ باسم','Save':'حفظ','Save your markup and changes into this PDF (Ctrl+S)':'احفظ علاماتك وتغييراتك في هذا الملف (Ctrl+S)','Save as… a new PDF file (Ctrl+Shift+S)':'حفظ باسم… ملف PDF جديد (Ctrl+Shift+S)','Redact':'تنقيح','Redact: draw boxes over text or pictures to remove for good, then Apply':'تنقيح: ارسم مربعات فوق النص أو الصور لإزالتها نهائياً، ثم اضغط تطبيق','Apply redactions':'تطبيق التنقيح','Crop: drag a box around the part of the page to keep':'قص: اسحب مربعاً حول الجزء الذي تريد إبقاءه من الصفحة','Crop pages':'قص الصفحات','Add or remove a password':'إضافة كلمة مرور أو إزالتها','Add a password':'إضافة كلمة مرور','Remove the password':'إزالة كلمة المرور','Also block printing and copying text':'منع الطباعة ونسخ النص أيضاً','New password':'كلمة مرور جديدة','Current password':'كلمة المرور الحالية','Type it again':'اكتبها مرة أخرى','Add password':'إضافة كلمة المرور','Remove password':'إزالة كلمة المرور','Rotate left':'تدوير لليسار','Rotate right':'تدوير لليمين','Move up':'نقل لأعلى','Move down':'نقل لأسفل','Insert blank page after':'إدراج صفحة فارغة بعدها','Insert pages from a PDF after…':'إدراج صفحات من ملف PDF بعدها…','Delete page':'حذف الصفحة','Page options: rotate, move, insert, delete':'خيارات الصفحة: تدوير، نقل، إدراج، حذف','Passwords are available in the Windows app.':'كلمات المرور متاحة في تطبيق ويندوز.','Save to keep these page changes':'احفظ الملف للاحتفاظ بتغييرات الصفحات','Drag a box around the part of the page to keep':'اسحب مربعاً حول الجزء الذي تريد إبقاءه من الصفحة','Redacting…':'جارٍ التنقيح…','Redacted · Save to keep it':'تم التنقيح · احفظ الملف للاحتفاظ به','Markup tools':'أدوات التعليق','Save as…':'حفظ باسم…','Sidebar':'اللوحة الجانبية','Pages':'الصفحات','Bookmarks':'الإشارات المرجعية','Markups':'التعليقات والعلامات','Shortcuts':'الاختصارات',
 'Fit width':'ملاءمة العرض','Fit page':'ملاءمة الصفحة','A4 size':'حجم A4','Actual size':'الحجم الفعلي','Custom':'مخصص','Fit width ▾':'ملاءمة العرض ▾','Fit page ▾':'ملاءمة الصفحة ▾','A4 size ▾':'حجم A4 ▾','Actual size ▾':'الحجم الفعلي ▾','Custom ▾':'مخصص ▾',
 'Page fills the window width':'تملأ الصفحة عرض النافذة','Whole page visible at once':'تظهر الصفحة كاملة','21 cm wide, like printed paper':'بعرض 21 سم مثل الورق المطبوع','100% · original PDF size':'100% · الحجم الأصلي للملف',
-'Night mode':'الوضع الليلي','Dark pages for easier reading':'صفحات داكنة لقراءة أريح','Full screen':'ملء الشاشة','F11 · Esc to leave':'F11 · اضغط Esc للخروج',
+'Night mode':'الوضع الليلي','Dark pages for easier reading':'صفحات داكنة لقراءة أريح','Full screen':'ملء الشاشة','Hide the bars · Back to leave':'إخفاء الأشرطة · زر الرجوع للخروج','Leave full screen':'الخروج من ملء الشاشة','F11 · Esc to leave':'F11 · اضغط Esc للخروج',
 'Language · اللغة':'Language · اللغة',
 'Trial':'تجربة','Pro':'احترافي','Free trial':'تجربة مجانية','Trial ended':'انتهت التجربة','License expired':'انتهى الترخيص','License':'الترخيص',
 'A fast, simple PDF viewer with merge, split and compress.':'عارض PDF سريع وبسيط مع الدمج والتقسيم والضغط.','Open a PDF':'فتح ملف PDF','or drop a file anywhere ·':'أو اسحب ملفاً وأفلته في أي مكان ·','keyboard shortcuts':'اختصارات لوحة المفاتيح','Recent':'الأخيرة',
@@ -1565,7 +1996,8 @@ const AR={
 'Signature':'التوقيع','Type your name':'اكتب اسمك','Draw or type your signature first':'ارسم توقيعك أو اكتبه أولاً','Saved signatures':'التواقيع المحفوظة','My stamps':'أختامي','Name or company on stamps':'الاسم أو الشركة على الأختام',
 'Enter the real length of the line you just drew (a dimension you know on the drawing).':'أدخل الطول الحقيقي للخط الذي رسمته للتو (بُعد معروف في المخطط).','Use this scale for all pages':'استخدام هذا المقياس لكل الصفحات','Set the scale first: draw along a known length':'اضبط المقياس أولاً: ارسم خطاً على طول معروف','Scale not set':'لم يُضبط المقياس','Scale not set yet. Use "Set scale" first.':'لم يُضبط المقياس بعد. استخدم «ضبط المقياس» أولاً.','Scale set. Click two points to measure a length.':'تم ضبط المقياس. انقر نقطتين لقياس طول.','Enter the real length as a number':'أدخل الطول الحقيقي كرقم','Scale is set for this page.':'تم ضبط المقياس لهذه الصفحة.','Count totals:':'إجمالي العدّ:','cm':'سم','mm':'مم','in':'بوصة','ft':'قدم',
 'Buy a license':'شراء ترخيص','Remove license':'إزالة الترخيص','Check for updates':'التحقق من التحديثات','Paste your license key (PDFL-…)':'ألصق مفتاح الترخيص (PDFL-…)','License activated. Thank you!':'تم تفعيل الترخيص. شكراً لك!','This license key is not valid.':'مفتاح الترخيص هذا غير صالح.','This license key has expired.':'انتهت صلاحية مفتاح الترخيص هذا.','Licensing is not configured in this build.':'الترخيص غير مُعدّ في هذا الإصدار.',
-'Update now':'حدّث الآن','Downloading update…':'جارٍ تنزيل التحديث…','Installing. Rasm will restart.':'جارٍ التثبيت. سيُعاد تشغيل Rasm.','The update could not be installed. Try again later.':'تعذّر تثبيت التحديث. حاول لاحقاً.','You have the latest version.':'لديك أحدث إصدار.','Could not check for updates.':'تعذّر التحقق من التحديثات.','You have unsaved markup. Install the update anyway? Rasm will close.':'لديك تعليقات غير محفوظة. هل تريد تثبيت التحديث؟ سيُغلق Rasm.',
+'Update now':'حدّث الآن','Update available':'يوجد تحديث جديد','Ready to install':'جاهز للتثبيت','Installing update…':'جارٍ تثبيت التحديث…','The update did not finish':'لم يكتمل التحديث','Try again':'حاول مرة أخرى','Close':'إغلاق','Cancel':'إلغاء','Update cancelled':'تم إلغاء التحديث',
+'It takes a minute and keeps your settings, books and markup.':'يستغرق دقيقة ويحافظ على إعداداتك وكتبك وتعليقاتك.','You can keep reading while it downloads.':'يمكنك متابعة القراءة أثناء التنزيل.','Tap Install on the screen Android shows. Rasm opens again with the new version.':'اضغط «تثبيت» في الشاشة التي يعرضها أندرويد، وسيفتح Rasm من جديد بالإصدار الجديد.','Rasm will restart by itself.':'سيُعاد تشغيل Rasm تلقائياً.','OK':'حسناً','Downloading update…':'جارٍ تنزيل التحديث…','Installing. Rasm will restart.':'جارٍ التثبيت. سيُعاد تشغيل Rasm.','The update could not be installed. Try again later.':'تعذّر تثبيت التحديث. حاول لاحقاً.','You have the latest version.':'لديك أحدث إصدار.','Could not check for updates.':'تعذّر التحقق من التحديثات.','You have unsaved markup. Install the update anyway? Rasm will close.':'لديك تعليقات غير محفوظة. هل تريد تثبيت التحديث؟ سيُغلق Rasm.',
 'What\'s new in':'الجديد في',
 // toasts and messages
 'Opening…':'جارٍ الفتح…','Saving…':'جارٍ الحفظ…','Saved':'تم الحفظ','Saved with your markup':'تم الحفظ مع تعليقاتك','Open copy':'فتح النسخة','Save cancelled':'أُلغي الحفظ','Could not save the file':'تعذّر حفظ الملف','Copied':'تم النسخ','No text to copy':'لا يوجد نص للنسخ','Nothing to export':'لا يوجد ما يمكن تصديره','Click on the page to place it':'انقر على الصفحة لوضعه','That image looks empty':'تبدو هذه الصورة فارغة','Could not read that image':'تعذّر قراءة هذه الصورة','Could not draw markup':'تعذّر رسم التعليق','Could not keep markup between sessions (storage full)':'تعذّر حفظ التعليقات بين الجلسات (التخزين ممتلئ)','Storage is full — remove a saved stamp':'التخزين ممتلئ — احذف ختماً محفوظاً','Could not prepare the pages for printing.':'تعذّر تجهيز الصفحات للطباعة.','Export the markup list to a spreadsheet that opens in Excel.':'تصدير قائمة التعليقات إلى جدول بيانات يُفتح في Excel.','CSV spreadsheet':'جدول CSV','ZIP archive':'أرشيف ZIP',
@@ -1574,10 +2006,30 @@ const AR={
 'Scale not set yet':'لم يُضبط المقياس بعد','Colour':'اللون','Changes the selected mark':'يغيّر العلامة المحددة','Size of new marks':'حجم العلامات الجديدة','Size (number) of new marks, or of the selected mark':'الحجم (رقم) للعلامات الجديدة أو للعلامة المحددة','Waiting for your payment… Rasm activates itself when it arrives.':'بانتظار الدفع… سيفعّل Rasm نفسه تلقائياً عند وصوله.','Already have a key? Paste it here (PDFL-…)':'لديك مفتاح؟ الصقه هنا (PDFL-…)','It takes a few seconds and keeps your settings.':'يستغرق ثوانٍ قليلة ولا يؤثر على إعداداتك.','Later':'لاحقاً','Skip this version':'تخطّي هذا الإصدار','Close':'إغلاق','Close (Ctrl+W)':'إغلاق (Ctrl+W)','Open another PDF (Ctrl+O)':'فتح ملف PDF آخر (Ctrl+O)','Open another PDF':'فتح ملف PDF آخر'
 };
 const ARP=[
+ [/^(\d+) pages in this document$/,'$1 صفحة في هذا المستند'],
+ [/^(\d+) of (\d+) pages → 1 file$/,'$1 من $2 صفحة ← ملف واحد'],
+ [/^(\d+) pages → (\d+) files:$/,'$1 صفحة ← $2 ملفات:'],
+ [/^(\d+) files made\.$/,'تم إنشاء $1 ملفات.'],
+ [/^Working… file (\d+) of (\d+)$/,'جارٍ العمل… الملف $1 من $2'],
+ [/^Getting (.+)…$/,'جارٍ جلب $1…'],
+ [/^(?:(\d+) \/ (\d+)\+ · )?Searching… (\d+)%$/,(m,a,b,c)=>(a?a+' / '+b+'+ · ':'')+'جارٍ البحث… '+c+'%'],
+ [/^Version build (\d+) is available$/,'الإصدار التجريبي $1 متاح'],
+ [/^Version build (\d+)( · .+ MB)?$/,'الإصدار التجريبي $1$2'],
+ [/^Version (\d[\d.]*)( · .+ MB)?$/,'الإصدار $1$2'],
+ [/^Version ([\d.]+) · build (\d+)$/,'الإصدار $1 · النسخة $2'],
+ [/^The update could not be downloaded: (.+)$/,'تعذّر تنزيل التحديث: $1'],
+ [/^Could not open the file: (.+)$/,'تعذّر فتح الملف: $1'],
+ [/^Error: (.+)$/,(m,a)=>'خطأ: '+(trStr(a)||a)],
+ [/^Out of range: (.+) \(document has (\d+) pages\)$/,'خارج النطاق: $1 (المستند فيه $2 صفحة)'],
+ [/^Invalid range: (.+)$/,'نطاق غير صالح: $1'],
  [/^✓ (.+)$/,(m,a)=>'✓ '+(trStr(a)||a)],
  [/^Page (\d+) of (\d+)$/,'صفحة $1 من $2'],
  [/^Page (\d+) rotated · Save copy to keep it in a PDF$/,'تم تدوير الصفحة $1 · استخدم «حفظ باسم» لحفظه في ملف PDF'],
  [/^Back to page (\d+)$/,'العودة إلى الصفحة $1'],
+ [/^Not started · (\d+) pages$/,'لم تبدأ بعد · $1 صفحة'],
+ [/^Page (\d+)$/,'صفحة $1'],
+ [/^(\d+) books added to My Library$/,'تمت إضافة $1 كتب إلى مكتبتي'],
+ [/^Adding (.+)…$/,'جارٍ إضافة $1…'],
  [/^Reading page (\d+) of (\d+)…$/,'قراءة الصفحة $1 من $2…'],
  [/^Preparing page (\d+) of (\d+)…$/,'تجهيز الصفحة $1 من $2…'],
  [/^Adding image (\d+) of (\d+)…$/,'إضافة الصورة $1 من $2…'],
@@ -1603,6 +2055,7 @@ const ARP=[
  [/^Could not read (.+)$/,'تعذّرت قراءة $1'],
  [/^Could not rotate: (.+)$/,'تعذّر التدوير: $1'],
  [/^Could not save: (.+)$/,'تعذّر الحفظ: $1'],
+ [/^Could not share: (.+)$/,'تعذّرت المشاركة: $1'],
  [/^Exported (\d+) items?$/,'تم تصدير $1 عناصر'],
  [/^Copied (\d+) items$/,'تم نسخ $1 عناصر'],
  [/^Version ([\d.]+) is available\.?$/,'الإصدار $1 متاح'],
@@ -1612,6 +2065,7 @@ const ARP=[
  [/^Your (\d+)-day free trial has ended\. Buy a license: Rasm activates itself after payment\.$/,'انتهت تجربتك المجانية ($1 يوماً). اشترِ ترخيصاً وسيفعّل Rasm نفسه بعد الدفع.'],
  [/^Licensed to (.+) · (valid until .+|lifetime license)\.$/,(m,e,v)=>'مرخّص لـ '+e+' · '+(/^valid until/.test(v)?'صالح حتى'+v.slice(11):'ترخيص دائم')+'.'],
  [/^Your license expired on (.+)\. Renew it, then paste the new key below\.$/,'انتهى ترخيصك في $1. جدّده ثم ألصق المفتاح الجديد أدناه.'],
+ [/^(.+) · Save to keep it in the PDF( \(without its bookmarks\))?$/,(_,a,b)=>{const L={'Page moved':'تم نقل الصفحة','Blank page added':'تمت إضافة صفحة فارغة','Pages inserted':'تم إدراج الصفحات','Pages cropped':'تم قص الصفحات'};let m;const t=L[a]||((m=a.match(/^Page (\d+) (rotated|deleted|cropped)$/))?({rotated:'تم تدوير الصفحة ',deleted:'تم حذف الصفحة ',cropped:'تم قص الصفحة '})[m[2]]+m[1]:a);return t+' · احفظ الملف للاحتفاظ بالتغيير'+(b?' (بدون الإشارات المرجعية)':'')}],
  [/^p\. (\d+)$/,'ص $1'],
  [/^(\d+) \/ (\d+)$/,'$1 / $2'],
  [/^(\d+) markups?$/,'$1 تعليقات'],
