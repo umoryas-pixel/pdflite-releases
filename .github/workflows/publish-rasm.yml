@@ -1,0 +1,57 @@
+# Publishes Rasm without omar's laptop: push a branch whose publish/request.json changed.
+# See publish/README.md.
+name: Publish Rasm
+on:
+  push:
+    paths: ['publish/request.json']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: publish-rasm
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Publish
+        id: run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bash scripts/rasm-publish.sh
+      - name: Record the result in the branch
+        if: always()
+        env:
+          OUTCOME: ${{ steps.run.outcome }}
+        run: |
+          git config user.name "rasm-publish-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mode=$(jq -r '.mode // "publish"' publish/request.json)
+          if [ "$OUTCOME" = success ] && [ "$mode" = publish ]; then
+            v=$(jq -r .version publish/request.json)
+            # keep git small: installers live on GitHub releases and the site, not in the repo
+            git rm -q --ignore-unmatch publish/*.exe publish/*.sig publish/*.zip publish/latest.json publish/site-latest.json publish/SHA256SUMS.txt
+            jq '.mode="done"' publish/request.json > /tmp/r && mv /tmp/r publish/request.json
+            git add -A rasm-site rasm-site-downloads.txt publish
+            git commit -q -m "Published Rasm $v" || true
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+            # keep main's copy of the website current once main has this workflow
+            if [ "$GITHUB_REF_NAME" != main ] && git cat-file -e origin/main:.github/workflows/publish-rasm.yml 2>/dev/null; then
+              tmp=$(mktemp -d); git worktree add -q "$tmp" origin/main
+              rm -rf "$tmp/rasm-site"; cp -a rasm-site "$tmp/"; cp rasm-site-downloads.txt "$tmp/"
+              (cd "$tmp" && git add -A rasm-site rasm-site-downloads.txt && git commit -q -m "Website as published with Rasm $v" && git push origin HEAD:main) || true
+            fi
+          else
+            git add publish/RESULT.md
+            git commit -q -m "Publish run result ($OUTCOME)" || true
+            git push origin "HEAD:${GITHUB_REF_NAME}" || true
+          fi

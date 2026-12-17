@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Rasm</title>
+<!-- No eval, no remote scripts, no sending data anywhere except the payment server. Keep in step with src-tauri/tauri.conf.json -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="app.css"></head><body class="boot">
+<header>
+  <div class="brand" aria-hidden="true"><img alt="" width="26" height="26" src="data:image/png;base64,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"></div>
+  <div id="title">Rasm</div>
+  <div id="dtabs" hidden></div>
+  <span class="grow"></span>
+  <button id="bFind" class="ib doc" title="Find (Ctrl+F)" aria-label="Find"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+  <button id="bPrint" class="ib doc" title="Print (Ctrl+P)" aria-label="Print"><svg class="ic" viewBox="0 0 24 24"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg></button>
+  <button id="bShare" class="ib doc" hidden title="Share" aria-label="Share"><svg class="ic" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4"/></svg></button>
+  <button id="bLib" class="ib" hidden title="My Library" aria-label="My Library"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="4.5" height="16" rx="1"/><rect x="9.5" y="4" width="4.5" height="16" rx="1"/><path d="m16.2 5.6 3.9-1 3 14.8-3.9 1z"/></svg></button>
+  <button id="bOpen" class="ib" title="Open (Ctrl+O)" aria-label="Open"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+  <span class="vsep"></span>
+  <button id="bTools" class="out" title="Compress, merge, split and more"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Tools</span></button>
+  <button id="bSaveAs" class="ib doc" title="Save as… a new PDF file (Ctrl+Shift+S)" aria-label="Save as"><svg class="ic" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3"/><path d="M12 12v6"/><path d="m9 15 3 3 3-3"/></svg></button>
+  <button id="bSave" class="pri doc" title="Save your markup and changes into this PDF (Ctrl+S)"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span>Save</span></button>
+  <button id="bSet" class="ib" title="Settings" aria-label="Settings"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+</header>
+<div id="findbar" hidden><input id="q" placeholder="Find in document"><span id="fc"></span><button id="fPrev">↑</button><button id="fNext">↓</button><button id="fX">✕</button></div>
+<div id="wrap">
+  <aside id="side" hidden>
+    <div class="tabs"><button data-s="thumbs" class="on" title="Pages"><svg class="ic" viewBox="0 0 24 24"><rect class="f" x="5" y="3" width="14" height="18" rx="2"/><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg><span class="lb">Pages</span></button><button data-s="outline" title="Bookmarks"><svg class="ic" viewBox="0 0 24 24"><path class="f" d="M6 3h12v18l-6-4-6 4z"/><path d="M6 3h12v18l-6-4-6 4z"/></svg><span class="lb">Bookmarks</span></button><button data-s="hls" title="Markups"><svg class="ic" viewBox="0 0 24 24"><path d="M9.5 6h10M9.5 12h10M9.5 18h10"/><path class="hy" d="M4.5 6h.5"/><path d="M4.5 12h.5M4.5 18h.5"/></svg><span class="lb">Markups</span></button></div>
+    <div id="thumbs"></div><div id="outline" hidden></div><div id="hls" hidden></div>
+  </aside>
+  <div id="main">
+    <div id="viewer"></div>
+    <div id="mk" class="doc">
+      <span id="mkGrip" title="Drag to move the toolbar (double-click to reset)">⋮⋮</span>
+      <button id="mkRot" title="Switch between horizontal and vertical">↕</button><button id="mkHide" title="Hide toolbar">–</button>
+      <button data-tool="select" class="on" title="Select, move, copy text">Select</button>
+      <button data-tool="hl" title="Highlight text or an area">Highlight</button>
+      <button data-tool="pen" title="Freehand pen">Pen</button>
+      <button data-tool="text" title="Text note">Text</button>
+      <button data-tool="edtext" title="Edit text: click a line of the PDF's own text, change it, press Enter"><span class="lb">Edit text</span></button>
+      <button data-tool="callout" title="Comment box with arrow: click the target, drag to the box. Select it later to drag the arrow tip or the box; double-click to edit the text">Callout</button>
+      <button data-tool="redact" title="Redact: draw boxes over text or pictures to remove for good, then Apply">Redact</button>
+      <button id="bShape" title="Shapes: line, arrow, rectangle, ellipse">Shapes</button>
+      <button id="bMeas" title="Measure length and area">Measure</button>
+      <button id="bStamp" title="Stamps">Stamp</button>
+      <button id="bSign" title="Signature">Sign</button>
+      <span class="sep"></span><span class="swg"></span><button id="bSz" title="Size (number) of new marks, or of the selected mark">14</button>
+      <span class="sep"></span>
+      <button id="bUndo" disabled title="Undo (Ctrl+Z)" aria-label="Undo"><svg class="ic" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+      <button id="bRedo" disabled title="Redo (Ctrl+Y)" aria-label="Redo"><svg class="ic" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+      <button id="bDel" hidden title="Delete selected mark (Del)">✕</button>
+    </div>
+    <div id="empty"><div class="home">
+      <section class="hmain">
+        <section id="lib" hidden aria-label="My Library"></section>
+        <h1>Open a PDF to get started</h1>
+        <p>View, mark up, sign and fix PDFs. Everything stays on this device.</p>
+        <button id="eOpen" class="drop"><span class="dic"><svg class="ic" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg></span><b>Drop a PDF here</b><span class="dsub">or <span class="fake">Choose a file</span> <span class="kbd">Ctrl+O</span></span></button>
+        <div id="rec"></div>
+        <div class="hint"><a href="#" id="eKeys">Keyboard shortcuts</a></div>
+      </section>
+      <section class="hside"><h2>Quick tools</h2><div id="qtools"><button data-t="scan" class="c-b q-scan"><span class="qi"><svg class="ic" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 9h8M8 12h8M8 15h5"/></svg></span><b>Scan to PDF</b><small>Use the camera to scan paper</small></button><button data-t="compress" class="c-b"><span class="qi"><svg class="ic" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg></span><b>Compress</b><small>Make a PDF smaller</small></button><button data-t="merge" class="c-b"><span class="qi"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5z"/><path d="m3 13 9 5 9-5"/></svg></span><b>Merge</b><small>Join several PDFs</small></button><button data-t="split" class="c-b"><span class="qi"><svg class="ic" viewBox="0 0 24 24"><path d="M6 3v18M18 3v18M10 12h4M12 10l2 2-2 2"/></svg></span><b>Split</b><small>Pull out pages</small></button><button data-t="images" class="c-t"><span class="qi"><svg class="ic" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="m4 15 4-4 5 5 3-3 4 4"/></svg></span><b>Images to PDF</b><small>Photos and scans</small></button><button data-t="toimg" class="c-t"><span class="qi"><svg class="ic" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="m10 14 2 2 3-4"/></svg></span><b>PDF to images</b><small>Save pages as JPG or PNG</small></button><button data-t="mark" class="c-a"><span class="qi"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></svg></span><b>Watermark</b><small>Page numbers and stamps</small></button><button data-t="ocr" class="c-r"><span class="qi"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3M8 12h8"/></svg></span><b>Text from scan</b><small>OCR, English and Arabic</small></button><button data-t="rotate" class="c-r"><span class="qi"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></span><b>Rotate pages</b><small>Turn pages the right way</small></button></div></section>
+    </div></div>
+  </div>
+</div>
+<footer id="status">
+  <button id="bSide" class="ib doc" title="Pages, bookmarks and markups (Ctrl+B)" aria-label="Sidebar"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+  <span class="vsep doc"></span>
+  <div id="pager" class="grp doc"><input id="pg" value="1" aria-label="Page"> / <span id="pn">0</span></div>
+  <span class="grow"></span>
+  <div class="grp doc"><button id="bRotL" class="ib" title="Rotate this page left" aria-label="Rotate this page left"><svg class="ic" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button><button id="bRotR" class="ib" title="Rotate this page right" aria-label="Rotate this page right"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button><button id="bCrop" class="ib" title="Crop: drag a box around the part of the page to keep" aria-label="Crop pages"><svg class="ic" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg></button></div>
+  <span class="vsep doc"></span>
+  <div class="grp doc"><button id="bZm" class="ib" title="Zoom out" aria-label="Zoom out"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><span id="zv">100%</span><button id="bZp" class="ib" title="Zoom in" aria-label="Zoom in"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="bFit" title="Page size: fit width, fit page, A4, actual size (Ctrl+0 = fit width)">Fit width ▾</button></div>
+  <button id="bLic" hidden title="Trial / license"></button>
+  <button id="bMk" class="ib doc" title="Markup tools" aria-label="Markup tools" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+</footer>
+<input id="file" type="file" accept=".pdf,application/pdf" hidden>
+<dialog id="tools"><div class="tw">
+  <nav class="tnav"><b class="tn">Tools</b>
+  <div class="tt"><button data-t="compress" class="on">Compress</button><button data-t="merge">Merge</button><button data-t="split">Split</button><button data-t="rotate">Rotate pages</button><button data-t="delete">Delete pages</button><button data-t="scan" title="Use the camera to scan paper">Scan to PDF</button><button data-t="images" title="Turn photos and images into a PDF">Images to PDF</button><button data-t="toimg" title="Save PDF pages as JPG or PNG pictures (ZIP)">PDF to images</button><button data-t="mark" title="Add page numbers and a watermark">Watermark</button><button data-t="ocr" title="Read text in scanned pages so you can search and copy it">Text from scan</button><button data-t="protect" title="Add or remove a password">Password</button></div>
+  <button id="openCompare">Compare drawings</button>
+  </nav>
+  <div class="tpane">
+  <div class="thead"><div><h3 id="tHead">Compress</h3><p id="tDesc"></p></div><button id="tX" class="ib" title="Close" aria-label="Close">✕</button></div>
+  <div id="tdrop">Drop PDF files here or click to choose</div>
+  <input id="tfile" type="file" accept=".pdf,application/pdf" multiple hidden>
+  <ul id="tlist"></ul>
+  <div id="tsplitBox" hidden>
+    <select id="tsplit" aria-label="How to split">
+      <option value="range">Pages I choose</option>
+      <option value="half">In half (2 files)</option>
+      <option value="3">In thirds (3 files)</option>
+      <option value="4">In quarters (4 files)</option>
+      <option value="parts">Into equal parts…</option>
+      <option value="every">Every few pages…</option>
+      <option value="each">Every page on its own</option>
+      <option value="odd">Odd pages</option>
+      <option value="even">Even pages</option>
+    </select>
+    <input id="tsn" type="number" min="1" step="1" inputmode="numeric" hidden>
+    <p class="note" id="tsplitInfo"></p>
+  </div>
+  <input id="trange" type="text" placeholder="Pages to extract, e.g. 1-3, 5, 8-10" hidden>
+  <select id="tang" hidden><option value="90">Rotate right 90°</option><option value="180">Rotate 180°</option><option value="270">Rotate left 90°</option></select>
+  <select id="timg" hidden><option value="a4">A4 pages (fit and centre)</option><option value="img">Page size = image size</option></select>
+  <select id="tfmt" hidden><option value="s">JPG · standard (150 dpi)</option><option value="h">JPG · high quality (220 dpi)</option><option value="p">PNG · lossless (150 dpi)</option></select>
+  <div id="tocrBox" hidden>
+    <p class="note" id="tocrInfo"></p>
+    <select id="tlang"><option value="ara+eng">Arabic + English (recommended)</option><option value="eng">English only</option><option value="ara">Arabic only</option></select>
+    <label><input type="checkbox" id="tocrPdf"> <span>Also save a searchable PDF copy<br><small style="color:var(--mut)">English letters and numbers only. Arabic stays searchable inside Rasm.</small></span></label>
+  </div>
+  <div id="tmkbox" hidden>
+    <label><input type="checkbox" id="mkNum" checked> Page numbers</label>
+    <div class="row"><select id="mkFmt"><option value="n">1</option><option value="of">1 / 10</option><option value="pg">Page 1 of 10</option></select><select id="mkPos"><option value="bc">Bottom centre</option><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option></select></div>
+    <input id="mkWm" type="text" maxlength="40" placeholder="Watermark text (optional), e.g. DRAFT">
+    <select id="mkSty"><option value="g">Watermark: light grey</option><option value="r">Watermark: red</option></select>
+  </div>
+  <div id="tpwbox" hidden>
+    <div class="row"><label><input type="radio" name="tpwm" value="add" checked> Add a password</label><label><input type="radio" name="tpwm" value="remove"> Remove the password</label></div>
+    <input id="tpw1" type="password" autocomplete="new-password" placeholder="Password" aria-label="Password">
+    <input id="tpw2" type="password" autocomplete="new-password" placeholder="Type it again" aria-label="Type the password again">
+    <label id="tpwlim"><input type="checkbox" id="tpwpc"> <span>Also block printing and copying text</span></label>
+    <p class="note" id="tpwnote"></p>
+  </div>
+  <select id="tlvl"><option value="b">Balanced (good quality, smaller)</option><option value="s">Strong (smallest size)</option></select>
+  <button id="tgo" class="pri" disabled>Compress</button>
+  <div id="tmsg"></div>
+  </div>
+</div></dialog>
+<div id="pop" hidden></div>
+<dialog id="compareDialog">
+  <header><h2>Compare drawings</h2><button id="closeCompare" aria-label="Close">✕</button></header>
+  <div class="reviewFiles">
+    <label><span><span class="cmpTag t0">Original</span> PDF</span><input id="originalFile" type="file" accept="application/pdf,.pdf"><input id="originalPage" type="number" min="1" value="1" aria-label="Original page"><button type="button" class="cmpUse" data-side="0">Use open file</button></label>
+    <label><span><span class="cmpTag t1">Revised</span> PDF</span><input id="revisedFile" type="file" accept="application/pdf,.pdf"><input id="revisedPage" type="number" min="1" value="1" aria-label="Revised page"><button type="button" class="cmpUse" data-side="1">Use open file</button></label>
+  </div>
+  <div class="reviewMode" id="cmpBar"><select id="compareMode" aria-label="Comparison mode"><option value="pair">Side by side</option><option value="overlay">Overlay</option><option value="diff">Difference</option></select>
+    <label id="opacityLabel" hidden>Opacity<input id="reviewOpacity" type="range" min="0" max="100" value="50"></label></div>
+  <div class="cmpPanel" id="cmpAlign" hidden></div>
+  <div class="cmpPanel" id="cmpGuide" hidden></div>
+  <p role="status" id="reviewStatus"></p><div id="reviewSheets"></div>
+  <div id="cmpLegend" hidden><span class="lr">Red: only in Original (removed)</span><span class="lb">Blue: only in Revised (added)</span><span class="lg">Grey: in both</span><b class="cmpN"></b><small>Visual pixel difference after alignment, not an engineering interpretation. Lines within 1 pixel count as unchanged.</small></div>
+</dialog>
+<dialog id="dScale">
+  <h3>Set scale</h3>
+  <p class="note">Enter the real length of the line you just drew (a dimension you know on the drawing).</p>
+  <div class="row"><input id="sv" type="number" step="any" min="0" placeholder="Length"><select id="su" style="width:auto"><option>mm</option><option>cm</option><option selected>m</option><option>in</option><option>ft</option></select></div>
+  <label class="row"><input type="checkbox" id="sall" checked> Use this scale for all pages</label>
+  <div class="row"><span class="grow"></span><button id="sCancel">Cancel</button><button id="sOk" class="pri">Set scale</button></div>
+</dialog>
+<dialog id="dSign">
+  <h3>Signature <button id="sX">✕</button></h3>
+  <div class="tt"><button data-m="draw" class="on">Draw</button><button data-m="type">Type</button></div>
+  <canvas id="sc" width="560" height="190"></canvas>
+  <div class="row"><input id="stx" type="text" placeholder="Type your name" hidden style="margin:0"><select id="sfont" hidden style="width:auto;margin:0"><option value="'Segoe Script',cursive">Script</option><option value="'Brush Script MT',cursive">Brush</option><option value="'Lucida Handwriting',cursive">Hand</option></select></div>
+  <div class="row"><button data-ink="#111111">Black ink</button><button data-ink="#1d3fa8">Blue ink</button><span class="grow"></span><button id="sImg">Upload image</button><button id="sClear">Clear</button><button id="sUse" class="pri">Use signature</button></div>
+  <div id="saved"></div>
+</dialog>
+<dialog id="dPrint">
+  <h3>Print <button id="prX">✕</button></h3>
+  <label class="row"><input type="radio" name="prR" value="all" checked> All pages (<span id="prN"></span>)</label>
+  <label class="row"><input type="radio" name="prR" value="cur"> Current page</label>
+  <label class="row"><input type="radio" name="prR" value="rng"> Pages <input type="text" id="prRange" placeholder="e.g. 1-3, 5" style="flex:1;margin:0;width:auto"></label>
+  <label class="row" id="prMkRow"><input type="checkbox" id="prMk" checked> Include my markup</label>
+  <div id="prMsg" class="note" style="min-height:1.6em"></div>
+  <div class="row"><span class="grow"></span><button id="prCancel">Cancel</button><button id="prGo" class="pri">Print</button></div>
+</dialog>
+<dialog id="dPwd">
+  <h3>Password required <button id="pX">✕</button></h3>
+  <p class="note">This PDF is encrypted. Enter the password to open it.</p>
+  <input id="pIn" type="password" placeholder="Password">
+  <div class="row"><span class="grow"></span><button id="pCancel">Cancel</button><button id="pOk" class="pri">Unlock</button></div>
+</dialog>
+<dialog id="dLic">
+  <h3><span id="lTitle">License</span> <button id="lX">✕</button></h3>
+  <p id="lMsg" style="margin:0 0 10px;color:var(--mut);font-size:13px"></p>
+  <div id="lForm"><input type="text" id="lKey" placeholder="Already have a key or a company code? Paste it here" spellcheck="false" autocomplete="off"></div>
+  <div id="lWait" hidden style="margin:0 0 8px;font-size:13px;color:var(--acc)">Waiting for your payment… Rasm activates itself when it arrives.</div>
+  <div id="lErr" style="min-height:1.3em;font-size:13px;color:#dc2626;word-break:break-all"></div>
+  <div id="lVer" style="margin:0 0 12px;font-size:12px;color:var(--mut)"><span id="vNum"></span> · <a href="#" id="lUpd">Check for updates</a> · <a href="#" id="lKeys">Shortcuts</a> · <a href="#" id="lNotes">Release notes</a> <span id="uMsg"></span></div>
+  <div class="row"><button id="lBuy">Buy a license</button><span class="grow"></span><button id="lOff" hidden>Remove license</button><button id="lAct" class="pri">Activate</button></div>
+</dialog>
+<dialog id="dHelp">
+  <h3>Keyboard shortcuts <button id="hX">✕</button></h3>
+  <table>
+    <tr><td><kbd>V</kbd></td><td>Select</td><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td><td>Open</td></tr>
+    <tr><td><kbd>H</kbd></td><td>Highlight</td><td><kbd>Ctrl</kbd>+<kbd>F</kbd></td><td>Find</td></tr>
+    <tr><td><kbd>U</kbd></td><td>Underline</td><td><kbd>Ctrl</kbd>+<kbd>B</kbd></td><td>Sidebar</td></tr>
+    <tr><td><kbd>S</kbd></td><td>Strikethrough</td><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save</td></tr>
+    <tr><td><kbd>P</kbd></td><td>Pen</td><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd></td><td>Undo / redo</td></tr>
+    <tr><td><kbd>T</kbd></td><td>Text note</td><td><kbd>Del</kbd></td><td>Delete selected</td></tr>
+    <tr><td><kbd>C</kbd></td><td>Callout</td><td><kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>−</kbd></td><td>Zoom in / out</td></tr>
+    <tr><td><kbd>L</kbd></td><td>Line</td><td><kbd>Ctrl</kbd>+<kbd>0</kbd></td><td>Fit width</td></tr>
+    <tr><td><kbd>A</kbd></td><td>Arrow</td><td><kbd>F3</kbd></td><td>Next search match</td></tr>
+    <tr><td><kbd>R</kbd></td><td>Rectangle</td><td><kbd>Shift</kbd>+drag</td><td>Straight lines, squares</td></tr>
+    <tr><td><kbd>O</kbd></td><td>Ellipse</td><td><kbd>Ctrl</kbd>+<kbd>P</kbd></td><td>Print</td></tr>
+    <tr><td><kbd>N</kbd></td><td>Count</td><td><kbd>?</kbd></td><td>This list</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></td><td>Save as…</td><td><kbd>F11</kbd></td><td>Full screen</td></tr>
+    <tr><td><kbd>Space</kbd>+drag</td><td>Move the page</td><td><kbd>Ctrl</kbd>+<kbd>G</kbd></td><td>Go to page</td></tr>
+    <tr><td><kbd>Home</kbd> / <kbd>End</kbd></td><td>First / last page</td><td><kbd>PgUp</kbd> / <kbd>PgDn</kbd></td><td>Page up / down</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Tab</kbd></td><td>Next tab</td><td><kbd>Ctrl</kbd>+<kbd>W</kbd></td><td>Close tab</td></tr>
+  </table>
+</dialog>
+<dialog id="dUpd" aria-labelledby="upT">
+  <div class="uhd"><span class="uic" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg></span><div class="uht"><h3 id="upT">Update available</h3><div id="upV"></div></div></div>
+  <p id="upMsg"></p>
+  <div id="upBar" hidden><div class="ut"><i id="upFill"></i></div><div class="un"><b id="upPct" data-keep></b><span id="upSz" data-keep></span></div></div>
+  <div class="ubt"><button id="upSkip" class="sk">Skip this version</button><span class="grow"></span><button id="upLater">Later</button><button id="upCancel">Cancel</button><button id="upOk" class="pri">OK</button><button id="upGo" class="pri">Update now</button></div>
+</dialog>
+<dialog id="dNew">
+  <h3 id="nTitle">What's new in <span id="nVer"></span></h3>
+  <p id="nShort" hidden></p>
+  <ul id="nList"></ul>
+  <div class="row"><span class="grow"></span><button id="nOk" class="pri">Got it</button></div>
+</dialog>
+<input id="sFile" type="file" accept="image/*" hidden><input id="stFile" type="file" accept="image/*" hidden>
+<div id="toast" hidden></div>
+<script src="vendor/pdf-lib.min.js"></script>
+<script src="vendor/tweetnacl.min.js"></script>
+<script src="icons.js"></script>
+<script src="annots.js"></script>
+<script src="app.js"></script>
+<script src="safety.js"></script>
+<script src="entitle.js"></script>
+<script src="viewguide.js"></script>
+<script src="markup2.js"></script>
+<script src="textedit.js"></script>
+<script src="scan.js"></script>
+<script src="review.js"></script>
+<script src="compare.js"></script>
+<script src="forms.js"></script>
+<script src="pages.js"></script>
+<script src="secure.js"></script>
+<script src="organize.js"></script>
+<script src="extras.js"></script>
+<script src="lock.js"></script>
+<script src="directsave.js"></script>
+<script src="security2.js"></script>
+<script src="ui.js"></script>
+<script src="refslib.js"></script>
+<script src="workspace.js"></script>
+<script src="a11y.js"></script>
+<script src="rc3.js"></script>
+<script src="trialro.js"></script></body></html>
