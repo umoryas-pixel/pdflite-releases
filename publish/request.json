@@ -1,6 +1,7 @@
 {
   "version": "1.0.10",
-  "mode": "done",
-  "site_overlay": "site-files.zip",
-  "attempt": 4
+  "mode": "android-test",
+  "build": 10037,
+  "apk": "Rasm-1.0.10-android-10037.apk",
+  "notes": "Rasm for Android 1.0.10, test build 10037 (pdflite-desktop claude/project-thread-slvtcf @e03e339): in-app update works again, open files come back after Android closes the app, files open at fit width, PDFium finds the phone's fonts. Signed with the shared test key, so it installs over earlier test builds."
 }

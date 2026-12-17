@@ -27,3 +27,10 @@ Pushing a commit that changes `publish/request.json` (on any branch) runs the
 Repository secret `CLOUDFLARE_API_TOKEN` (Cloudflare token with Account > Cloudflare Pages > Edit
 and Account Settings > Read). Optional secret `CLOUDFLARE_ACCOUNT_ID`.
 Tokens and the signing password are never committed.
+
+## Android test builds
+
+`request.json` = `{"version":"1.0.10","mode":"android-test","build":10037,"apk":"Rasm-1.0.10-android-10037.apk","notes":"…"}`
+with the APK (and optionally `SHA256SUMS.txt`) in `publish/`. Creates the GitHub **pre-release**
+`android-test-<build>` (never Latest, so Windows updates are untouched), checks the downloaded APK's
+SHA256, then removes the APK from the branch and sets mode `done`.
