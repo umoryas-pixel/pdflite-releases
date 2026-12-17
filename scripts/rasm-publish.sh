@@ -67,16 +67,22 @@ if [ "$MODE" = check ]; then
 fi
 
 # ---- 0) Cloudflare account (before anything is published)
-if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-  CLOUDFLARE_ACCOUNT_ID=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -r '.result[0].id // empty' || true)
-fi
-if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-  CLOUDFLARE_ACCOUNT_ID=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/memberships | jq -r '.result[0].account.id // empty' || true)
-fi
-[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || fail "cannot find the Cloudflare account id with this token; add secret CLOUDFLARE_ACCOUNT_ID. Nothing was published"
-export CLOUDFLARE_ACCOUNT_ID
-curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT" | jq -e .success >/dev/null || fail "token cannot read Pages project $PROJECT. Nothing was published"
-log "Cloudflare account and project $PROJECT reachable"
+CF=https://api.cloudflare.com/client/v4
+cfget() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$CF$1"; }
+v=$(cfget /user/tokens/verify); log "token check: $(echo "$v" | jq -c '{success, status: .result.status, errors: [.errors[]?.code]}')"
+ids=""
+[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] && ids="$CLOUDFLARE_ACCOUNT_ID"
+ids="$ids $(cfget /accounts | jq -r '.result[]?.id' 2>/dev/null) $(cfget /memberships | jq -r '.result[]?.account.id' 2>/dev/null)"
+found=""
+for a in $ids; do
+  r=$(cfget "/accounts/$a/pages/projects/$PROJECT")
+  if [ "$(echo "$r" | jq -r .success)" = true ]; then found=$a; break; fi
+  log "account ${a:0:6}…: project $PROJECT not readable, errors $(echo "$r" | jq -c '[.errors[]?|{code,message}]')"
+done
+[ -n "$ids" ] || log "this token can list no accounts (no Account Settings Read); add secret CLOUDFLARE_ACCOUNT_ID"
+[ -n "$found" ] || fail "token cannot reach Pages project $PROJECT. Nothing was published"
+export CLOUDFLARE_ACCOUNT_ID=$found
+log "Cloudflare account ${found:0:6}… and project $PROJECT reachable"
 
 # ---- 1) Cloudflare Pages
 cp "publish/$EXE" "$DIST/download/$EXE"; cp "publish/$EXE" "$DIST/download/Rasm_x64-setup.exe"
