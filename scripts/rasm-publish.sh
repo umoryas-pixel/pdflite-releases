@@ -66,7 +66,25 @@ if [ "$MODE" = check ]; then
   exit 0
 fi
 
-# ---- 1) GitHub release
+# ---- 0) Cloudflare account (before anything is published)
+if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+  CLOUDFLARE_ACCOUNT_ID=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -r '.result[0].id // empty' || true)
+fi
+if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+  CLOUDFLARE_ACCOUNT_ID=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/memberships | jq -r '.result[0].account.id // empty' || true)
+fi
+[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || fail "cannot find the Cloudflare account id with this token; add secret CLOUDFLARE_ACCOUNT_ID. Nothing was published"
+export CLOUDFLARE_ACCOUNT_ID
+curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PROJECT" | jq -e .success >/dev/null || fail "token cannot read Pages project $PROJECT. Nothing was published"
+log "Cloudflare account and project $PROJECT reachable"
+
+# ---- 1) Cloudflare Pages
+cp "publish/$EXE" "$DIST/download/$EXE"; cp "publish/$EXE" "$DIST/download/Rasm_x64-setup.exe"
+cp publish/site-latest.json "$DIST/download/latest.json"
+npx --yes wrangler@4 pages deploy "$DIST" --project-name "$PROJECT" --branch main --commit-dirty=true
+log "Cloudflare Pages $PROJECT deployed"
+
+# ---- 2) GitHub release
 if gh release view "v$V" --repo "$REPO" >/dev/null 2>&1; then
   log "GitHub release v$V already exists, not created again"
 else
@@ -75,16 +93,6 @@ else
     "publish/$EXE" "publish/$EXE.sig" publish/latest.json
   log "GitHub release v$V created (latest)"
 fi
-
-# ---- 2) Cloudflare Pages
-cp "publish/$EXE" "$DIST/download/$EXE"; cp "publish/$EXE" "$DIST/download/Rasm_x64-setup.exe"
-cp publish/site-latest.json "$DIST/download/latest.json"
-if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-  CLOUDFLARE_ACCOUNT_ID=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -r '.result[0].id' || true)
-  export CLOUDFLARE_ACCOUNT_ID
-fi
-npx --yes wrangler@4 pages deploy "$DIST" --project-name "$PROJECT" --branch main --commit-dirty=true
-log "Cloudflare Pages $PROJECT deployed"
 
 # ---- 3) verify what users get
 ok=0
