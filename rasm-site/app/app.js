@@ -226,6 +226,7 @@ licUI();setInterval(licUI,6e5);addEventListener('focus',licUI);
 setTimeout(()=>{if(licStatus().state!=='licensed'){if(localStorage.pl_dev)licCheck();if(+localStorage.pl_wait>Date.now()-864e5&&!actTimer)startWait()}},4000);
 addEventListener('focus',()=>{if(+localStorage.pl_wait>Date.now()-864e5&&licStatus().state!=='licensed')licCheck()});
 const NEWS={
+  '1.0.10':['The approved Rasm icon (the blue PDF document) is back on Windows: title bar, taskbar, Start menu, desktop shortcut and installer.'],
   '1.0.9':[
     'Files open with fewer repeated reads. Thumbnails load when you show them.',
     'Switching tabs restores your page, zoom and edits in one layout pass.',
@@ -248,6 +249,7 @@ const NEWS={
    and a missing or damaged record say nothing. The record (rasm_ack) is its own, apart from the
    trial; the full notes are under Settings, Release notes. */
 const NEWS_AR={
+  '1.0.10':['عادت أيقونة رسم المعتمدة (مستند PDF الأزرق) إلى ويندوز: في شريط العنوان وشريط المهام وقائمة ابدأ واختصار سطح المكتب وبرنامج التثبيت.'],
   '1.0.9':[
     'قلّلنا تكرار قراءة الملف عند فتحه. تظهر الصور المصغّرة عند فتح لوحتها.',
     'عند تبديل التبويبات يستعيد رسم موضعك والتكبير والتعديلات بخطوة واحدة.',
