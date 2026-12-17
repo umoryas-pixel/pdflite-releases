@@ -1,0 +1,11 @@
+{
+  "version": "1.0.10",
+  "notes": "Rasm 1.0.10: the approved Rasm icon (the blue PDF document) is back on Windows. Includes everything in 1.0.9: quick actions, text from scans, separate signatures, same-file save and familiar PDF shortcuts.",
+  "pub_date": "2026-12-17T06:38:31Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVReXBGeUZFbW9UY1JWMHJCSnFFL2dCSHV0cGNUVGxwWm1UT05MenVFSkpwNCthYUYrUkc0RXo4OEhXSnpmWElwWUsvZ1phRTBiTmtOdW9NcmJhYkRwQ2VXQk9namNJQndvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NDg5NTExCWZpbGU6UmFzbV8xLjAuMTBfeDY0LXNldHVwLmV4ZQpPdlE4MVovNWlaQXF4d3k1bTJHQkxtbEYzV3pRRkxVODhGazQwYWR4RDBaRlZPRC9MTng0TEc0YnQ1V0ZzVkMzWFEreHVWZFRheXFOOGw1NWgrOUlEUT09Cg==",
+      "url": "https://github.com/umoryas-pixel/pdflite-releases/releases/download/v1.0.10/Rasm_1.0.10_x64-setup.exe"
+    }
+  }
+}
