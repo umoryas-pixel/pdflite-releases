@@ -1,0 +1,15 @@
+# Older installers kept on the website under download/ (one file name per line).
+# Each is copied from the live site, or from the GitHub release of the same version.
+# The workflow adds every newly published installer here.
+Rasm_0.10.0_x64-enterprise-setup.exe
+Rasm_0.10.0_x64-setup.exe
+Rasm_1.0.1-rc.4_x64-setup.exe
+Rasm_1.0.1_x64-setup.exe
+Rasm_1.0.2_x64-setup.exe
+Rasm_1.0.3_x64-setup.exe
+Rasm_1.0.4_x64-setup.exe
+Rasm_1.0.5_x64-setup.exe
+Rasm_1.0.6_x64-setup.exe
+Rasm_1.0.7_x64-setup.exe
+Rasm_1.0.8_x64-setup.exe
+Rasm_1.0.9_x64-setup.exe
