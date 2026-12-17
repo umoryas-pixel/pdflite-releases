@@ -39,7 +39,10 @@ V.sec = null;
 async function secRead() {
   V.sec = null; secBadge();
   if (!T || !V.native || V.noNative) return;
-  try { V.sec = await inv('pdf_security'); } catch (e) { V.sec = null; }
+  const doc = V.doc;
+  const permissions = await inv('pdf_security').catch(() => null);
+  if (V.doc !== doc) return;
+  V.sec = permissions;
   secBadge();
 }
 function secBadge() {

@@ -103,7 +103,7 @@ dialog input[type=text],dialog select{width:100%;margin-bottom:8px;padding:8px 1
 #pop .stamp{font-weight:700;font-size:12px;border:2px solid;border-radius:6px;margin:3px 0;text-align:center}
 #pop input[type=text]{width:100%;margin:6px 0}
 .an{position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none}
-.t-select .an [data-id]{pointer-events:all;cursor:move}
+.t-text .an [data-note],.t-select .an [data-id]{pointer-events:all;cursor:move}
 .t-ul .pg,.t-st .pg,.t-line .pg,.t-arrow .pg,.t-rect .pg,.t-ellipse .pg,.t-pen .pg,.t-hl .pg,.t-callout .pg,.t-len .pg,.t-area .pg,.t-cal .pg,.t-count .pg{cursor:crosshair}
 .pend .pg{cursor:copy!important}
 .ed{position:absolute;z-index:8;background:rgba(255,255,255,.92);border:1px dashed var(--acc);outline:none;resize:none;font-family:"Segoe UI",Tahoma,Arial,sans-serif;padding:0;margin:0;line-height:1.25;overflow:hidden}
@@ -269,8 +269,22 @@ dialog{border-radius:16px;box-shadow:0 24px 60px #0f172a47;padding:20px}
 dialog::backdrop{background:#0f172a61}
 dialog input[type=text],dialog select{border-radius:9px}
 /* tools panel */
-#tools{width:min(820px,96vw);padding:0;overflow:hidden}
-#tools .tw{display:flex;min-height:500px}
+#tools{width:min(820px,96vw);height:min(718px,calc(100dvh - 32px));padding:0;overflow:hidden}
+#tools .tw{display:flex;height:100%;min-height:0}
+#tools .tnav{min-height:0;overflow:auto;overscroll-behavior:contain}
+#tools .tnav>*{flex:none}
+#tools .tt button{flex:none}
+#tools .tpane{min-height:0}
+#tools .thead,#tools #tgo{flex:none}
+#tools #tgo{margin-top:10px}
+#tools #tmsg{flex:none;max-height:min(21dvh,160px);overflow:auto;overflow-wrap:anywhere}
+#tools #tmsg:empty{display:none}
+#tOptions{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:2px 4px 4px}
+#tOptions:focus-visible{outline:2px solid var(--acc);outline-offset:-2px;border-radius:6px}
+#tOptions>select,#tOptions>input{margin-top:4px}
+#tocrInfo{margin-block:2px}
+#tocrBox{grid-template-columns:minmax(0,1fr)}
+#tlang{min-width:0;max-width:100%}
 #tools .tnav{width:220px;flex:none;background:var(--soft);border-inline-end:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column}
 #tools .tn{font-size:15px;padding:0 10px 12px}
 #tools .tt{display:flex;flex-direction:column;gap:2px;background:none;padding:0;margin:0;border-radius:0}
@@ -285,7 +299,6 @@ dialog input[type=text],dialog select{border-radius:9px}
 #tdrop:hover{border-color:var(--acc)}
 #tlist li{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
 #tgo{margin-top:auto;padding:11px;border-radius:10px}
-#tools .tpane>select,#tools .tpane>input{margin-top:4px}
 html[dir=rtl] #tools .tt button,html[dir=rtl] #tools .thead{text-align:right}
 /* phone / narrow windows */
 @media(max-width:760px){
@@ -510,7 +523,11 @@ html[dir=rtl] #upFill.ind{animation-name:upIndR}@keyframes upIndR{0%{transform:t
 #cmpLegend small{flex-basis:100%;color:var(--mut,#64748b)}
 @media(forced-colors:active){.cmpAx line,.cmpAx circle{stroke:CanvasText}.cmpTag{forced-color-adjust:none}}
 @media(max-width:760px){
-  #tools{max-height:90dvh;overflow:auto}
+  #tools{max-height:96dvh}
+  #tools .tnav{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;padding:6px;max-height:32dvh}
+  #tools .tt{grid-row:2;grid-column:1/-1;min-width:0;scrollbar-width:thin}
+  #tools #tFind,#tools #openCompare{height:auto;min-height:30px;margin:0;padding:4px 8px}
+  #tools .tpane{padding:10px 12px}
   #tools .tt button,#openCompare,#compareDialog button,#compareDialog select{min-height:44px}
   #reviewSheets{grid-template-columns:1fr;grid-template-rows:repeat(auto-fit,minmax(0,1fr))}
   #compareDialog{height:96dvh;max-height:96dvh;overflow:auto}
@@ -564,9 +581,9 @@ html[dir=rtl] #gpages .gp.db{box-shadow:inset -3px 0 0 var(--acc)}html[dir=rtl] 
 #thfbox select{width:auto;flex:none;min-width:120px}#thfbox .ml{font-size:12px;color:var(--mut)}#thfbox .note{margin:0}
 #thfbox input,#thfbox select,#tclbox input{margin:0}
 /* right-click menu on a page: copy text */
-#cmenu{position:fixed;z-index:40;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 18px #0003;padding:4px;min-width:200px;display:flex;flex-direction:column}
+#cmenu{box-sizing:border-box;max-height:calc(100vh - 8px);max-width:calc(100vw - 8px);overflow:auto;position:fixed;z-index:40;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 18px #0003;padding:4px;min-width:200px;display:flex;flex-direction:column}
 #cmenu[hidden]{display:none}
-#cmenu button{all:unset;cursor:pointer;padding:7px 12px;border-radius:7px;font-size:13px;white-space:nowrap}
+#cmenu button{all:unset;flex:none;text-align:start;cursor:pointer;padding:7px 12px;border-radius:7px;font-size:13px;white-space:nowrap}
 #cmenu button:hover,#cmenu button:focus-visible{background:var(--line)}
 #gpages .gp{touch-action:pan-y}
 .gghost{position:fixed;z-index:9999;pointer-events:none;width:70px;padding:3px;background:var(--bg);border:2px solid var(--acc);border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
@@ -586,7 +603,9 @@ html[dir=rtl] #gpages .gp.db{box-shadow:inset -3px 0 0 var(--acc)}html[dir=rtl] 
 #tools.mergeview #tlist .mrow input[type=text]{flex:none;width:120px;min-width:0;height:28px}
 #tools.mergeview #tlist .mrow select{height:28px;min-width:118px}
 #tools.mergeview #tlist .mrow input[type=number]{width:64px;height:28px}
-#tools.mergeview #tgrid{flex:1;min-height:0;display:flex;flex-direction:column;margin:4px 0 8px}
+#tools.mergeview #tOptions{display:flex;flex-direction:column}
+#tools.mergeview #tOptions>*{flex:none}
+#tools.mergeview #tgrid{flex:1;min-height:190px;display:flex;flex-direction:column;margin:4px 0 8px}
 #tools.mergeview #ghelp{display:none}
 #tools.mergeview #gpages{flex:1;max-height:none;min-height:0;margin-top:6px}
 #tools.mergeview #tgo,#tools.mergeview #tmsg{flex:none}
@@ -834,3 +853,92 @@ body.mk-labels #main[data-dock=top] #mk button.chev,body.mk-labels #main[data-do
 
 /* 1.0.5: until the files Rasm was started with are known, the start page stays hidden, so a double-clicked file opens without the start page flashing first */
 body.boot #empty{visibility:hidden}
+
+@media(max-height:580px){
+  #tools .tpane,#tools.mergeview .tpane{padding:8px 12px}
+  #tools .thead,#tools.mergeview .thead{margin-bottom:6px}
+  #tools .thead p{display:none}
+  #tools #tgo{padding:7px;margin-top:6px}
+  #tools #tmsg{margin-top:4px}
+  #tools .tnav{padding:6px}
+  #tools .tt button{height:34px}
+}
+@media(max-width:960px){
+  #tools.mergeview #tlist li,#tools.mergeview #tlist .mrow{flex-wrap:wrap}
+  #tools.mergeview #tlist .mrow{width:auto;flex-basis:100%;justify-content:flex-start}
+  #tools.mergeview #tlist{max-height:26dvh}
+}
+@media(max-height:380px) and (max-width:760px){
+  #tools .tnav{max-height:20dvh}
+  #tools .tt{grid-row:1}
+  #tools .tt button{min-height:32px}
+}
+#tools .ocrRow{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#ocrName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ocrResult{padding:8px 0}
+#ocrResult label{font-weight:600;margin-inline-end:auto}
+#ocrText{box-sizing:border-box;width:100%;height:clamp(90px,22dvh,220px);padding:10px;margin-top:6px;resize:vertical;unicode-bidi:plaintext;font:inherit;line-height:1.6;user-select:text;background:var(--soft);color:var(--fg);border:1px solid var(--line);border-radius:8px}
+
+/* Desktop actions. Keep the result and its buttons usable at high display scaling. */
+dialog.rd{width:min(570px,96vw);max-height:94dvh;padding:0;border:1px solid var(--line);border-radius:15px;box-shadow:var(--sh);background:var(--bg);color:var(--fg);overflow:hidden}
+dialog.rd[open]{display:flex;flex-direction:column}
+.rdHead,.rdFoot,.rdRow,.rdChoices,.rdPinBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rdHead,.rdFoot{flex:none;padding:10px 16px}
+.rdHead{border-bottom:1px solid var(--line);font-size:15px;justify-content:space-between}
+.rdBody{overflow:auto;overscroll-behavior:contain;min-height:0;padding:14px 16px;display:block}
+.rdBody>*+*{margin-top:12px}
+.rdFoot{border-top:1px solid var(--line);justify-content:flex-end}
+.rdFoot:empty,.rdMsg:empty{display:none}
+.rdNote{color:var(--mut);font-size:12px;line-height:1.6;margin-block:0 8px;overflow-wrap:anywhere}
+.rdMsg{color:var(--acc);padding:7px 16px;max-height:18dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.rd :is(select,input,button,textarea){font:inherit;color:inherit;max-width:100%;border:1px solid var(--line);border-radius:7px;background:var(--bg);padding:7px 10px}
+.rd textarea{width:100%;min-height:88px;resize:vertical;tab-size:5;line-height:1.6;user-select:text}
+.rd button:hover,.rd button:focus-visible,.rd button.on{background:var(--acc-t);border-color:var(--acc)}
+.rd button.pri{background:var(--acc);color:white;border-color:transparent}
+.rd button:disabled{opacity:.48;cursor:default}
+.rdGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(198px,100%),1fr));gap:8px}
+.rdGrid button,.rdRow{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:start;overflow-wrap:anywhere}
+.rdGrid button{padding:12px}
+.rdGrid kbd{color:var(--mut);font-size:11px;direction:ltr;white-space:nowrap}
+.rdList{display:grid;gap:6px;min-width:0}
+.rdList button{text-align:start;overflow-wrap:anywhere}
+.rdSample{max-height:68px;max-width:65%;object-fit:contain;overflow:hidden;flex:1}
+.rdStats{background:var(--acc-t);padding:9px 12px;border-radius:8px;font-weight:600;font-variant-numeric:tabular-nums}
+.rdPreview{background:#e2e7f0;display:grid;place-items:center;border-radius:8px;overflow:auto}
+.rdPreview canvas{max-width:100%;max-height:22vh;object-fit:contain}
+#viewer.rdPicking .pg,#viewer.rdPicking .pg *{cursor:crosshair!important;touch-action:none}
+.rdPin{position:fixed;z-index:24;width:min(380px,94vw);max-width:97vw;min-width:min(220px,90vw);height:min(218px,46vh);max-height:90vh;min-height:80px;overflow:hidden;background:var(--bg);border:1px solid var(--line);box-shadow:var(--sh);border-radius:12px;resize:both;display:flex;flex-direction:column;direction:ltr}
+.rdPinBar{cursor:move;touch-action:none;user-select:none;padding:4px 6px;gap:4px;flex-wrap:nowrap;border-bottom:1px solid var(--line)}
+.rdPinBar button{padding:4px 7px}
+.rdPinBar [data-rd=source]{max-width:68%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--acc)}
+.rdPinBar span{flex:1;min-width:22px;color:var(--mut)}
+.rdPic{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;background:var(--view)}
+.rdPic canvas{display:block;width:100%}
+@media(max-height:460px){.rdHead,.rdFoot,.rdBody{padding:6px 10px}.rdFoot{gap:4px}.rdFoot button{padding:5px 7px}}
+@media print{.rd,.rdPin,.rdLens{display:none!important}}
+
+.rdLens{position:fixed;z-index:30;pointer-events:none;width:220px;height:140px;border-radius:18px;border:2px solid var(--acc);box-shadow:var(--sh)}
+.rdSecond{position:fixed;inset:14% 16px 12px auto;display:flex;flex-direction:column;gap:8px;padding:10px;width:min(43vw,780px);min-width:min(320px,90vw);max-width:95vw;max-height:84vh;min-height:165px;resize:both;overflow:hidden;z-index:21;border:1px solid var(--line);border-radius:10px;box-shadow:var(--sh);background:var(--bg)}
+.rdSecond .rdNote{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:move;touch-action:none;user-select:none}
+.rdSecond .rdChoices{gap:2px}
+.rdSecond input[type=number]{width:62px}
+.rdPort{overflow:auto;flex:1;min-height:0;background:var(--view);border-radius:6px;overscroll-behavior:contain;direction:ltr}
+.rdPort canvas{display:block}
+.rdReport{display:grid;gap:6px}
+.rdReport>div{padding:8px 10px;background:var(--soft);border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.rdReport .flag{border-inline-start:3px solid #d99028}
+.rdReport b{display:block;margin-bottom:4px}
+.rdBody input[type=checkbox]{accent-color:var(--acc)}
+@media print{.rdSecond{display:none!important}}
+#rdHome .rdGrid [data-rd=smart],#rdHome .rdGrid [data-rd=pin],#rdHome .rdGrid [data-rd=routines],#rdHome .rdGrid [data-rd=share]{background:var(--acc-t);color:var(--acc);font-weight:600}
+#rdHome .rdGrid button{padding:9px 10px;line-height:1.5}
+#rdHome .rdGrid kbd{font-weight:400}
+#rdInspect .rdChoices{margin-top:10px}
+#rdInspect textarea{min-height:66px}
+#rdInspect .rdBody{scrollbar-width:thin}
+.rdReport>div{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.rdReport>div b{margin:0}
+#rdRoutine .rdBody>div.rdChoices button{flex:1 0 auto}
+#rdRoutine .rdBody .rdList .rdSample{max-width:54%;overflow-y:auto}
+#rdRoutine .rdBody>div.rdChoices{margin-bottom:9px}
+#rdRoutine select{width:100%}

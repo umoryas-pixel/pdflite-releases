@@ -139,6 +139,7 @@
     if (winAnsi(font, s)) putText(pg, font, s, size, ax, ay, 0, align, rgb(.2, .2, .2), 1);
     else putImg(pg, await textPng(pdf, s, size), ax, ay, align);
   }
+  window.rasmWriteLine = writeText;
   async function runHf(f) {
     const top = $('#hfTop').value.trim(), bot = $('#hfBot').value.trim(), bates = $('#hfBates').checked;
     if (!top && !bot && !bates) throw Error('Type a header, a footer or tick Bates numbers');
@@ -292,6 +293,7 @@
   const needDoc = f => () => { if (V.doc) f(); else toast('Open a PDF first', 2500); };
   const CMDS = () => [
     ['Open a PDF', click('bOpen'), 'Ctrl+O'],
+    ...(window.RasmDesk?.commands() || []),
     ...['merge', 'split', 'compress', 'rotate', 'delete', 'images', 'toimg', 'mark', 'hf', 'clean', 'ocr', 'protect'].filter(t => TD[t]).map(t => [TD[t][0], () => showTools(t), '']),
     ['Scan to PDF', () => window.scanOpen && scanOpen(), ''],
     ['Compare drawings', click('openCompare'), ''],
@@ -321,7 +323,7 @@
   $('#cmdkList').addEventListener('click', e => { const li = e.target.closest('[data-i]'); if (li) run(+li.dataset.i); });
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
   window.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); e.stopPropagation(); openCmdk(); }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyK' || e.key.toLowerCase() === 'k') && !document.querySelector('dialog.rd[open]')) { e.preventDefault(); e.stopPropagation(); openCmdk(); }
   }, true);
   $('#bTools').title = 'Compress, merge, split and more';
   const tn = document.querySelector('#tools .tn');

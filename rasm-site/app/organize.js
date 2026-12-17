@@ -54,7 +54,7 @@
     '<button data-g="out" class="m">Leave out</button><button data-g="reset" class="m">Reset order</button>' +
     '<button data-g="size" class="ib" title="Bigger thumbnails" aria-label="Bigger thumbnails">' + icon('<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>') + '</button></div>' +
     '<p class="note" id="ghelp"></p><div id="gpages" role="listbox" aria-multiselectable="true"></div>';
-  $('#tgo').before(grid);
+  $('#tOptions').append(grid);
   $('#trange').dir = 'ltr'; // "1-3, 5" reads the same in Arabic
   const gp = $('#gpages');
 
@@ -358,7 +358,7 @@
   }
 
   /* ---------- hooking into Tools ---------- */
-  const on = () => tt === 'merge' ? tfiles.length > 0 : tfiles.length <= 1 && PAGETOOLS.includes(tt) && (tt !== 'split' || $('#tsplit').value === 'range') && (tfiles.length > 0 || (tt === 'ocr' && !!V.doc));
+  const on = () => tt === 'ocr' && ocrImage ? false : tt === 'merge' ? tfiles.length > 0 : tfiles.length <= 1 && PAGETOOLS.includes(tt) && (tt !== 'split' || $('#tsplit').value === 'range') && (tfiles.length > 0 || (tt === 'ocr' && !!V.doc));
   const _render = renderTools;
   renderTools = function () {
     _render();

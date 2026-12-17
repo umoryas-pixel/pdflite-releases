@@ -31,7 +31,26 @@ const PJ_SAFE={isEvalSupported:false,enableXfa:false,enableScripting:false,wasmU
 /* pdf.js (about 1.9 MB with its worker) is only loaded the first time something needs it:
    the native PDFium engine draws pages in the desktop app, so most sessions never load it. */
 function pjLoad(){if(!pjReady)pjReady=import('./pdfjs/pdf.min.mjs').then(()=>{pdfjsLib.GlobalWorkerOptions.workerSrc=new URL('pdfjs/pdf.worker.min.mjs',location.href).href;return pdfjsLib});return pjReady}
-function pj(){return {getDocument:src=>({promise:pjLoad().then(L=>L.getDocument(Object.assign({},src,PJ_SAFE)).promise)})}}
+function pj(){return {getDocument:src=>({promise:pjLoad().then(async L=>{
+  const task=L.getDocument(Object.assign({},src,PJ_SAFE));
+  try{return await task.promise}catch(e){try{await task.destroy()}catch(_){}throw e}
+})})}}
+// PDF.js accepts an explicitly owned worker. Only viewer documents share it; their
+// loading tasks and render jobs remain separate. Other tools keep their own lifetimes.
+let viewerWorker=null;
+async function prepareViewerWorker(){
+  if(T||viewerWorker&&!viewerWorker.destroyed)return;
+  const L=await pjLoad();
+  if(L.PDFWorker&&(!viewerWorker||viewerWorker.destroyed))viewerWorker=new L.PDFWorker();
+}
+async function loadViewerPdf(data,pwd){
+  await prepareViewerWorker();
+  return pj().getDocument({data,password:pwd||undefined,worker:viewerWorker||undefined}).promise;
+}
+function retireViewerWorker(pending){
+  const w=viewerWorker;viewerWorker=null;
+  if(w)Promise.allSettled(pending).then(()=>w.destroy()).catch(()=>{});
+}
 const pages=()=>$('#viewer').children;const c0=v=>v.children.length;
 /* raw page pixels from the engine: width, height (u32 LE), then RGBA */
 function rawBitmap(buf){const dv=new DataView(buf),w=dv.getUint32(0,true),h=dv.getUint32(4,true);return createImageBitmap(new ImageData(new Uint8ClampedArray(buf,8,w*h*4),w,h))}
@@ -53,6 +72,7 @@ function askPwd(){
 /* Managed policy from the IT department (registry or %ProgramData%\\Rasm\\policy.json), set by
    the desktop app before this page runs. Updates and network are also enforced in Rust; here
    it hides what the policy turns off. See docs/enterprise. */
+const STORE_BUILD=!!(T&&window.__RASM_STORE__===true);
 const POL=Object.assign({managed:false,updates:true,network:true,hidePurchase:false,licenseKey:null},window.RASM_POLICY||{});
 const FIRST_RUN=!localStorage.pl_t;
 const LIC={
@@ -141,6 +161,7 @@ function licUI(){
     :s.state==='trial'?s.days+(s.days===1?' day':' days')+(pay?' left in your free trial. Pay once and Rasm activates itself. No key to type.':' left in your free trial.')
     :s.lapsed?'Your license expired on '+dayStr(s.exp)+'. You can still open, read and print PDFs. Renew it, then paste the new key below.'
     :RO_MSG+(pay?' Buy a license to edit again: Rasm activates itself after payment.':' If you have a license key, paste it below.');
+  if(STORE_BUILD)$('#lBuy').textContent=document.documentElement.lang==='ar'?'شراء ترخيص عبر Paddle':'Buy a license via Paddle';
   const lic=s.state==='licensed';$('#lForm').hidden=lic;$('#lAct').hidden=lic;$('#lBuy').hidden=lic||!pay;$('#lOff').hidden=!lic||!!POL.licenseKey;$('#lX').hidden=false;
   /* shown once when the trial ends (at start or while working), never forced: it always closes */
   if(licLocked&&!was&&!licShown&&!dlg.open){licShown=true;dlg.showModal()}}
@@ -163,7 +184,14 @@ async function licBuy(){
   const base=LIC.BUY_URL,e=$('#lErr');if(!payOn()&&!POL.hidePurchase&&POL.network){e.textContent='The buy link is not set up yet.';return}
   if(POL.hidePurchase||!POL.network){e.textContent=LANG==='ar'?'تتولى جهة عملك تراخيص هذا الحاسوب.':'Licenses for this computer are managed by your organization.';return}
   if(!/^https:\/\//.test(base)||/YOUR-SITE/.test(base)){e.textContent='The buy link is not set up yet.';return}
-  const u=base+'?d='+devId()+'#buy';e.textContent='';startWait();
+  if(STORE_BUILD){
+    const ar=LANG==='ar';
+    const action=await askChoice(ar?'الدفع عبر Paddle':'Payment provider: Paddle',
+      ar?'سيُفتح المتصفح لاختيار الخطة ومراجعة السعر وتأكيد الشراء عبر Paddle. لن تُخصم أي مبالغ الآن.':'Choose a plan, review the price and confirm your purchase with Paddle in your browser. Continuing here does not charge you.',
+      [{label:ar?'إلغاء':'Cancel',v:'cancel'},{label:ar?'متابعة إلى Paddle':'Continue to Paddle',v:'go',pri:true}]);
+    if(action!=='go')return;
+  }
+  const u=base+'?d='+devId()+(STORE_BUILD?'&channel=store':'')+'#buy';e.textContent='';startWait();
   if(!T){const link=document.createElement('a');link.href=u;link.target='_blank';link.rel='noopener noreferrer';link.textContent=LANG==='ar'?'فتح صفحة الدفع':'Open checkout';e.replaceChildren(link);link.click();return}
   try{if(T.opener&&T.opener.openUrl){await T.opener.openUrl(u);return}}catch(x){}
   try{await navigator.clipboard.writeText(u);e.style.color='';e.textContent='Link copied. Paste it into your browser to buy: '+u}catch(x){e.textContent='Open this link to buy: '+u}}
@@ -198,6 +226,15 @@ licUI();setInterval(licUI,6e5);addEventListener('focus',licUI);
 setTimeout(()=>{if(licStatus().state!=='licensed'){if(localStorage.pl_dev)licCheck();if(+localStorage.pl_wait>Date.now()-864e5&&!actTimer)startWait()}},4000);
 addEventListener('focus',()=>{if(+localStorage.pl_wait>Date.now()-864e5&&licStatus().state!=='licensed')licCheck()});
 const NEWS={
+  '1.0.9':[
+    'Files open with fewer repeated reads. Thumbnails load when you show them.',
+    'Switching tabs restores your page, zoom and edits in one layout pass.',
+    'The Rasm R logo now appears in the title bar, taskbar, Start menu, desktop shortcut and installer.',
+    'Quick actions: press Ctrl+K or right-click a page for smart selection, pinned snips, page actions, search, reading and sharing.',
+    'Read text from images and scanned PDFs, then copy it or save it as TXT. Visual and certificate signatures are now separate, with signature details.',
+    'Save writes back to the same file after reopening a marked-up PDF or restoring a draft.',
+    'Familiar PDF shortcuts: Ctrl+Shift+Plus or Minus turns the page, Ctrl+1 actual size, Ctrl+2 fit page, arrow keys change page, Ctrl+L full screen.'
+  ],
   '1.0.8':[
     'Set a new drawing scale without losing the custom scales of other pages.',
     'Markup numbers stay with the markup when filtering. Excel and CSV include numeric length, area, perimeter and count columns.',
@@ -211,6 +248,15 @@ const NEWS={
    and a missing or damaged record say nothing. The record (rasm_ack) is its own, apart from the
    trial; the full notes are under Settings, Release notes. */
 const NEWS_AR={
+  '1.0.9':[
+    'قلّلنا تكرار قراءة الملف عند فتحه. تظهر الصور المصغّرة عند فتح لوحتها.',
+    'عند تبديل التبويبات يستعيد رسم موضعك والتكبير والتعديلات بخطوة واحدة.',
+    'يظهر شعار رسم (R) الآن في شريط العنوان وشريط المهام وقائمة ابدأ واختصار سطح المكتب وبرنامج التثبيت.',
+    'إجراءات سريعة: اضغط Ctrl+K أو انقر باليمين داخل الصفحة للتحديد الذكي وتثبيت اللقطات وإجراءات الصفحات والبحث والقراءة والمشاركة.',
+    'استخرج النص من الصور وملفات PDF الممسوحة، ثم انسخه أو احفظه TXT. فُصل التوقيع المرئي عن التوقيع بشهادة مع عرض تفاصيل التوقيع.',
+    'يحفظ رسم على الملف نفسه بعد إعادة فتح ملف عليه تعليقات أو استعادة مسودة.',
+    'اختصارات PDF المعتادة: Ctrl+Shift مع زائد أو ناقص لتدوير الصفحة، وCtrl+1 للحجم الفعلي، وCtrl+2 لملاءمة الصفحة، والأسهم للتنقل بين الصفحات، وCtrl+L لملء الشاشة.'
+  ],
   '1.0.8':[
     'يمكنك ضبط مقياس الرسم مع الاحتفاظ بالمعايرات الخاصة بالصفحات الأخرى.',
     'تبقى أرقام الملاحظات ثابتة عند التصفية. أضفنا أعمدة رقمية للطول والمساحة والمحيط والعدد في Excel وCSV.',
@@ -249,7 +295,7 @@ $('#nOk').onclick=()=>$('#dNew').close();
 let updBusy=false;
 /* Android test builds: the same flow, with the newest android-test build on the releases page.
    Android's installer asks the user to confirm and checks the signature. */
-const phoneUpd=POL.updates&&T&&!T.updater&&TOUCH?{check:async()=>{const r=await inv('phone_update_check');if(!r||!r.url)return null;
+const phoneUpd=!STORE_BUILD&&POL.updates&&T&&!T.updater&&TOUCH?{check:async()=>{const r=await inv('phone_update_check');if(!r||!r.url)return null;
   return{version:'build '+r.build,size:r.size||0,cancel:()=>inv('phone_update_cancel'),async downloadAndInstall(cb){
     cb({event:'Started',data:{contentLength:r.size||0}});let last=0,run=true;
     /* the download runs in Android code; its progress is read a few times a second */
@@ -313,9 +359,45 @@ async function startUpd(u){
     updUi('err',{err:phoneUpd?s:'The update could not be installed. Try again later.'})}}
 /* while an update installs: no edits (the save veil) and no files opened */
 function updLock(on){V.updLock=!!on;V.saving=!!on||txDepth>0;document.body.classList.toggle('saving',V.saving)}
+async function storeUpdate(manual,say){
+  if(updBusy||!POL.network)return;
+  const ar=LANG==='ar';
+  updBusy=true;
+  let locked=false;
+  try{
+    // Store offers omit publication dates. Do not initiate an out-of-term install.
+    if(typeof updAllowed==='function'&&!updAllowed({date:new Date().toISOString()})){
+      say(ar?'انتهت مدة التحديثات المشمولة بالترخيص.':'Your included update period has ended.');return;
+    }
+    say(ar?'جارٍ البحث…':'Checking Microsoft Store…');
+    const state=await inv('store_update',{install:false});
+    if(state==='current'){say(ar?'لا يوجد تحديث متاح.':'No Store update available.');return}
+    if(state!=='available')throw Error('Store unavailable');
+    const title=ar?'يتوفر تحديث':'Update available';
+    say(title);
+    if(!manual&&document.querySelector('dialog[open]')){toast(title+' · Microsoft Store');return}
+    const choice=await askChoice(title,
+      ar?'احفظ عملك وأغلق نوافذ رسم الأخرى. قد يغلق Microsoft Store التطبيق لتثبيت التحديث.':'Save your work and close other Rasm windows. Microsoft Store may close this app to install the update.',
+      [{label:ar?'لاحقًا':'Later',v:'later'},{label:ar?'تحديث الآن':'Update now',v:'go',pri:true}]);
+    if(choice!=='go')return;
+    if(V.saving||!(await unsavedGate())||V.saving||V.dirty||TABS.some(tabDirty)||mkFail.size){
+      toast(ar?'احفظ تغييراتك ثم حاول مرة أخرى.':'Save your changes and try again.');return;
+    }
+    updLock(true);locked=true;
+    say(ar?'جارٍ التحديث…':'Updating through Microsoft Store…');
+    const result=await inv('store_update',{install:true});
+    const msg=result==='completed'?(ar?'اكتمل التحديث. أعد فتح رسم.':'Update complete. Reopen Rasm.') :
+      (ar?'أُلغي التحديث.':'Update canceled.');
+    say(msg);toast(msg);
+  }catch(_){
+    const msg=ar?'تعذر التحديث. حاول من مكتبة Microsoft Store.':'Update unavailable. Try the Microsoft Store Library.';
+    say(msg);if(locked)toast(msg);
+  }finally{if(locked)updLock(false);updBusy=false}
+}
 async function checkUpdate(manual){
   const um=$('#uMsg'),say=t=>{if(manual&&um)um.textContent=t},UP=T&&(T.updater||phoneUpd);
   if(!POL.updates){say(LANG==='ar'?'تتولى جهة عملك تحديث هذا البرنامج.':'Updates are managed by your organization.');return}
+  if(STORE_BUILD)return storeUpdate(manual,say);
   if(!UP){say('(available in the installed app)');return}
   if(updBusy){if(updCur)openUpd(updCur);return true}
   say('Checking…');
@@ -353,7 +435,8 @@ let updLast=0,updFails=0;
 async function autoUpd(){if(updBusy||Date.now()-updLast<2*60e3)return;updLast=Date.now();
   const ok=await checkUpdate(false);
   if(ok===false){updLast=0;if(++updFails<=10)setTimeout(autoUpd,60e3)}else updFails=0}
-if(T&&(T.updater||phoneUpd)){setTimeout(autoUpd,phoneUpd?2000:1500);setInterval(autoUpd,(phoneUpd?1:12)*3600e3);
+if(STORE_BUILD){if(POL.updates&&POL.network)setTimeout(()=>checkUpdate(false),1500)}
+else if(T&&(T.updater||phoneUpd)){setTimeout(autoUpd,phoneUpd?2000:1500);setInterval(autoUpd,(phoneUpd?1:12)*3600e3);
   if(phoneUpd){document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(autoUpd,1000)});
     addEventListener('focus',()=>setTimeout(autoUpd,1000));addEventListener('online',()=>setTimeout(autoUpd,3000))}}
 
@@ -371,22 +454,57 @@ if(!T&&/^https?:$/.test(location.protocol)){
   const end=e=>{if(!on)return;on=false;e.preventDefault();const t=e.changedTouches[0];(document.contains(tg)?tg:window).dispatchEvent(ev(t,'mouseup'))};
   v.addEventListener('touchend',end,{passive:false});v.addEventListener('touchcancel',end,{passive:false});
 })();
+/* Keep at most one additional PDF.js document, only for a small, unmodified browser File.
+   No path-based hits, password reuse, or extra copies of page edits. */
+let standbyPdf=null;
+function disposePdf(doc){
+  // In recent PDF.js versions destroy() lives on the loading task.
+  if(!doc||doc.native)return;
+  try{const result=typeof doc.destroy==='function'?doc.destroy():doc.loadingTask?.destroy?.();return result?.catch?.(()=>{})}catch(_){}
+}
+function disposeStandby(){
+  if(standbyPdf){const doc=standbyPdf.doc;standbyPdf=null;return disposePdf(doc)}
+}
+function leaveWebDoc(){
+  if(!V.doc||V.doc.native)return;
+  if(!T&&V.src instanceof File&&V.src.size<=16*1048576&&V.doc.numPages<=500&&
+     !V.pwd&&!V.rotBytes&&!V.workPath&&TABS.some(t=>t.f===V.src&&t.snap)){
+    disposeStandby();standbyPdf={f:V.src,doc:V.doc,base:V.base};
+  }else disposePdf(V.doc);
+}
 async function openDoc(f,pwd,opts){
   toast('Opening…',0);
   try{
     let sizes=null,doc,b,rb=null,wp=null,tw=null,imp=null,stored=undefined,pops=[];const rm=rotMap(f),key=tkey(f);
+    const snap=opts&&opts.snapshot,read=opts&&opts.read;
+    let input=read&&read.file===f?read.bytes:null;
+    if(read)read.bytes=null;
     /* switching back to a tab: the engine usually still has the document open */
     if(opts&&opts.reuse&&T&&!V.noNative){try{sizes=await inv('pdf_activate',{key})}catch(e){sizes=null}if(sizes){rb=opts.rb||null;wp=opts.wp||null;if(opts.tk)tw=wp}}
-    if(!sizes){
+    const activated=!!sizes;
+    const cached=!T&&snap&&!snap.rb&&!snap.wp&&!pwd&&standbyPdf&&standbyPdf.f===f;
+    if(!activated&&!cached){
       if(opts&&opts.rb)rb=opts.rb;
       else if(opts&&opts.wp){wp=opts.wp;if(opts.tk)tw=wp}
       else{
-        stored=await mkRead(f);
+        // Native preparation returns the full digest, markup flag and draft in one pass.
+        // Older bridges fall back to the individual commands.
+        const expected=snap&&!snap.rp&&f._id||null;
+        const prep=T&&f._path&&!V.noNative?await inv('mk_prepare',{path:f._path,expected}).catch(e=>{
+          if(String(e).includes('CHANGED_OUTSIDE'))throw e;
+          return null;
+        }):null;
+        const valid=Array.isArray(prep)&&prep.length===3&&/^[a-f0-9]{64}$/.test(prep[0])&&
+          typeof prep[1]==='boolean'&&(prep[2]===null||typeof prep[2]==='string');
+        if(valid&&expected&&prep[0]!==expected)throw Error('CHANGED_OUTSIDE');
+        if(valid)f._id=prep[0];
+        stored=await mkRead(f,valid?prep:null);
+        if(!f._path&&!input)input=await srcBytes(f);
         /* markup saved by Rasm comes back as editable marks, and leaves what the engine draws */
-        try{imp=await importMarks(f)}catch(e){imp=null}
+        try{imp=await importMarks(f,input,valid?prep[1]:undefined)}catch(e){if(String(e).includes('CHANGED_OUTSIDE'))throw e;imp=null}
         /* (the app takes them out with the engine, into a copy of the file the page never reads) */
         if(imp){if(imp.bytes)rb=imp.bytes;else tw=wp=imp.path}
-        const cur=async()=>rb||(wp?new Uint8Array(await inv('read_file',{path:wp})):await srcBytes(f));
+        const cur=async()=>rb||input||(wp?new Uint8Array(await inv('read_file',{path:wp})):await srcBytes(f));
         if(Object.keys(rm).length){try{rb=await applyRot(await cur(),rm)}catch(e){}}
         /* page moves, deletions and insertions not saved yet; big files: the engine builds them
            again from the file on disk */
@@ -404,28 +522,55 @@ async function openDoc(f,pwd,opts){
         /* R-02: the engine's working copy (page edits) is gone, e.g. cleaned away or evicted with
            its folder. Build the document again from the original file plus the recovery draft
            (page operations and markup are kept there) instead of failing. */
-        if(opts&&!opts.rebuilt&&f._path&&errKind(e)==='missing'){diag('open.rebuild',{why:'work copy missing',k:errKind(e)});return openDoc(f,pwd,{fromTab:opts.fromTab,rebuilt:1})}
+        if(opts&&!opts.rebuilt&&f._path&&errKind(e)==='missing'){diag('open.rebuild',{why:'work copy missing',k:errKind(e)});return openDoc(f,pwd,{fromTab:opts.fromTab,rebuilt:1,snapshot:snap})}
         throw e}}
       else if(f._path){sizes=await inv('pdf_open_path',{path:f._path,password:pwd||null,key})}
-      else{const bytes=new Uint8Array(await f.arrayBuffer()),headers=pwd?{password:encodeURIComponent(pwd),key:kh}:{key:kh};sizes=await inv('pdf_open_bytes',bytes,{headers})}
+      else{const bytes=input||new Uint8Array(await f.arrayBuffer()),headers=pwd?{password:encodeURIComponent(pwd),key:kh}:{key:kh};sizes=await inv('pdf_open_bytes',bytes,{headers})}
       doc={numPages:sizes.length,native:true};b={width:sizes[0][0],height:sizes[0][1]};
+    }else if(cached){
+      doc=standbyPdf.doc;b=standbyPdf.base;standbyPdf=null;
     }else{
-      const data=rb?rb.slice():f.arrayBuffer?new Uint8Array(await f.arrayBuffer()):new Uint8Array(await inv('read_file',{path:f._path}));
-      doc=await pj().getDocument({data,password:pwd||undefined}).promise;
-      const vp=(await doc.getPage(1)).getViewport({scale:1});b={width:vp.width,height:vp.height};
+      // PDF.js transfers this buffer to its worker. Keep working copies and drafts independent.
+      const data=rb?rb.slice():input||await srcBytes(f);
+      doc=await loadViewerPdf(data,pwd);
+      try{const vp=(await doc.getPage(1)).getViewport({scale:1});b={width:vp.width,height:vp.height}}
+      catch(e){disposePdf(doc);throw e}
     }
-    if(V.doc&&V.doc.destroy)V.doc.destroy();
-    Object.assign(V,{ocr:null,pwd:pwd||null,rotBytes:rb,workPath:wp,taken:!!tw&&wp===tw&&!rb,doc,native:!!sizes,sizes,base:b,fit:true,fitMode:'w',sel:null,hits:[],hi:-1,cur:1});V.cache.clear();pendingText.clear();
+    leaveWebDoc();
+    if(GZ){clearTimeout(GZ.t);GZ=null}
+    const warm=snap&&(activated||cached)&&snap.count===doc.numPages;
+    // An immutable browser File can be read again after engine eviction. Never assume
+    // the same about a disk path: the user may have replaced the PDF at that path.
+    const sameFile=snap&&snap.file===f&&f instanceof File&&!f._path&&!wp&&!snap.wp&&
+      rb===snap.rb&&snap.count===doc.numPages&&snap.native===!!sizes;
+    if((warm||sameFile)&&snap.picture)pictureKeys.set(doc,snap.picture);
+    Object.assign(V,{ocr:null,reloadPending:null,pwd:pwd||null,rotBytes:rb,workPath:wp,taken:!!tw&&wp===tw&&!rb,doc,native:!!sizes,sizes,base:b,fit:true,fitMode:'w',sel:null,hits:[],hi:-1,cur:1});V.cache.clear();pendingText.clear();
     $('#title').textContent=f.name;document.title=f.name+' - Rasm';$('#pn').textContent=doc.numPages;
     $('#fc').textContent='';$('#q').value='';
-    V.pageOps=pops;document.body.classList.add('has');document.body.classList.remove('home');$('#bLib').classList.remove('on');await loadMarks(f,imp,stored);await formInit(f,rb);const rp=getRp(f);fitScale();build();restoreRp(rp);buildSide();remember(f);setTool('select');
+    V.pageOps=pops;document.body.classList.add('has');document.body.classList.remove('home');$('#bLib').classList.remove('on');
+    if(!warm){
+      await loadMarks(f,imp,stored);
+      if(!snap)await formInit(f,rb);
+    }
+    // Restore state before the only layout, never from a delayed callback on a different tab.
+    const rp=snap?null:getRp(f);
+    if(snap)restoreSnap(f,snap);else restoreRp(rp);
+    fitScale();build();
+    if(snap&&snap.view===V.view&&snap.scale===V.scale){
+      viewer.scrollLeft=snap.sl;viewer.scrollTop=snap.st;
+    }else{
+      viewer.scrollLeft=0;viewer.scrollTop=0;
+      const target=snap?snap.cur:rp&&rp.p;
+      if(target>1)goTo(target);
+    }
+    upd();buildSide();remember(f);setTool('select');
     /* R-03: unsaved changes found from an earlier session (Rasm closed without saving, a crash,
        a power cut) are unsaved: say so, and let the user drop them */
     const fresh=!(opts&&(opts.reuse||opts.rebuilt||opts.reload));
     if(fresh&&draftHasChanges(stored)){V.dirty=true;setTimeout(()=>{if(V.src===f)toast('Unsaved changes from your last session were restored.',9000,{label:'Discard them',fn:()=>discardRecovered(f)})},400)}
     if(T&&f._path&&!f._id)inv('pdf_identity',{path:f._path}).then(id=>{f._id=id}).catch(()=>{});
     V.lastOpenErr=null;diag('open.ok',{pages:doc.numPages,via:sizes?(rb?'bytes':wp?'work':'file'):'pdfjs',reuse:!!(opts&&opts.reuse),rebuilt:!!(opts&&opts.rebuilt)});
-    updateSave();updateHistoryUi();if(!(opts&&opts.reload))toast('');ocrLoad(f);return true;
+    updateSave();updateHistoryUi();if(!(opts&&opts.reload))toast('');if(!V.ocr)ocrLoad(f);return true;
   }catch(e){
     const s=String(e&&e.message||e);
     if(T&&!V.noNative&&s.includes('pdfium not found')){V.noNative=true;return openDoc(f,pwd,opts)}
@@ -440,15 +585,28 @@ async function openDoc(f,pwd,opts){
 }
 let rpT;
 function getRp(f){try{return f&&f._path?JSON.parse(localStorage.getItem('rp:'+f._path)||'null'):null}catch(e){return null}}
-function saveRp(){if(!V.doc||!V.src||!V.src._path)return;clearTimeout(rpT);rpT=setTimeout(()=>{try{const v=JSON.stringify({p:V.cur,m:V.fit?V.fitMode:(V.fitMode||'c'),s:V.scale}),b=LIB&&libOf(V.src._path);
+function saveRp(){clearTimeout(rpT);if(!V.doc||!V.src||!V.src._path)return;const f=V.src;rpT=setTimeout(()=>{if(f!==V.src)return;try{const v=JSON.stringify({p:V.cur,m:V.fit?V.fitMode:(V.fitMode||'c'),s:V.scale}),b=LIB&&libOf(V.src._path);
   localStorage.setItem('rp:'+V.src._path,v);if(b&&b.p!==V.src._path)localStorage.setItem('rp:'+b.p,v)}catch(e){}libSeen()},700)}
-function restoreRp(r){if(!r)return;try{
-  if(r.m==='p'||r.m==='a4'||r.m==='1')setFit(r.m);
-  else if(r.m==='c'&&r.s>=.2&&r.s<=6){V.fit=false;V.fitMode=null;V.scale=r.s;fitScale();build()}
-  if(r.p>1)setTimeout(()=>{goTo(r.p);toast('Back to page '+r.p,1800)},80)}catch(e){}}
+function restoreRp(r){
+  if(!r)return;
+  if(r.m==='p')V.fitMode='p';
+  else if(r.m==='a4'||r.m==='1'){V.fit=false;V.fitMode=r.m;V.scale=r.m==='a4'?793.7/V.base.width:1}
+  else if(r.m==='c'&&r.s>=.2&&r.s<=6){V.fit=false;V.fitMode=null;V.scale=Number(r.s)}
+  if(r.p>1)V.cur=Math.min(V.doc.numPages,Math.max(1,r.p|0))
+}
 function fitScale(){if(V.fit){const vw=$('#viewer'),cols=viewCols(),cw=(vw.clientWidth-32-(cols-1)*16)/(V.base.width*cols);V.scale=Math.max(.2,V.fitMode==='p'?Math.min(cw,(vw.clientHeight-32)/V.base.height):cw)}$('#zv').textContent=Math.round(V.scale*100)+'%';saveRp();$('#bFit').textContent=(V.fit?(V.fitMode==='p'?'Fit page':'Fit width'):V.fitMode==='a4'?'A4 size':V.fitMode==='1'?'Actual size':'Custom')+' ▾'}
-const TABPIC=new Map();
-const viewKey=()=>V.src&&V.doc?tkey(V.src)+'|'+V.doc.numPages+'|'+JSON.stringify(V.sizes||[V.base&&V.base.width,V.base&&V.base.height])+'|'+(V.pageOps||[]).length+'|'+(V.rotBytes?1:0):null;
+// A canvas belongs to a particular opened document, never just a path and page count.
+const TABPIC=new Map(),pictureKeys=new WeakMap();
+function viewKey(){
+  if(!V.doc)return null;
+  if(!pictureKeys.has(V.doc))pictureKeys.set(V.doc,{});
+  return pictureKeys.get(V.doc);
+}
+function releasePictures(k){
+  const m=TABPIC.get(k);if(m){m.forEach(c=>{c.width=c.height=0});TABPIC.delete(k)}
+}
+const pageShell=document.createElement('div');
+pageShell.className='pg';pageShell.innerHTML='<div class="ov"></div><svg class="an" preserveAspectRatio="none"></svg>';
 function build(){
   const v=$('#viewer');V.tasks.forEach(t=>t.cancel&&t.cancel());V.tasks.clear();if(V.io)V.io.disconnect();
   /* keep the old picture of each page on screen (stretched) until its sharp redraw is ready, so zooming never flashes white */
@@ -458,21 +616,23 @@ function build(){
   if(V.doc&&v._doc===V.doc)keep=pics();
   else{
     /* switching tabs: the pictures of the tab left are kept (last 3 tabs), and a tab coming back shows its own at once, with no redraw at the same zoom */
-    if(v._key){const m=pics();if(m.size){TABPIC.delete(v._key);TABPIC.set(v._key,m);while(TABPIC.size>3){const [k0,m0]=TABPIC.entries().next().value;m0.forEach(c=>{c.width=c.height=0});TABPIC.delete(k0)}}}
+    if(v._key){const m=pics();if(m.size){TABPIC.delete(v._key);TABPIC.set(v._key,m);while(TABPIC.size>3){releasePictures(TABPIC.keys().next().value)}}}
     if(vkey&&TABPIC.has(vkey)){keep=TABPIC.get(vkey);TABPIC.delete(vkey)}
   }
   v._doc=V.doc;v._key=vkey;v.innerHTML='';
   const fr=document.createDocumentFragment();
   for(let i=1;i<=V.doc.numPages;i++){
-    const d=document.createElement('div');d.className='pg';d.dataset.n=i;d.innerHTML='<div class="ov"></div><svg class="an" viewBox="0 0 '+(V.sizes?V.sizes[i-1][0]:V.base.width)+' '+(V.sizes?V.sizes[i-1][1]:V.base.height)+'" preserveAspectRatio="none"></svg>';
-    const sz=V.sizes?[V.sizes[i-1][0]*V.scale,V.sizes[i-1][1]*V.scale]:[V.base.width*V.scale,V.base.height*V.scale];
+    const d=pageShell.cloneNode(true);d.dataset.n=i;
+    const w=V.sizes?V.sizes[i-1][0]:V.base.width,h=V.sizes?V.sizes[i-1][1]:V.base.height;
+    d.lastElementChild.setAttribute('viewBox','0 0 '+w+' '+h);
+    const sz=[w*V.scale,h*V.scale];
     d.style.width=sz[0]+'px';d.style.height=sz[1]+'px';fr.appendChild(d);
     const o=keep.get(i);if(o){o.style.width='100%';o.style.height='100%';d.insertBefore(o,d.firstChild);d._stale=o}
   }
   v.appendChild(fr);
   v.classList.toggle('vm-single',V.view==='single');v.classList.toggle('vm-two',viewCols()===2);v.classList.toggle('vm-cover',V.view==='cover');
   if(V.view==='single'){const c=v.children[Math.min(V.cur,c0(v))-1];if(c)c.classList.add('cur')}
-  V.io=new IntersectionObserver(es=>es.forEach(e=>{e.target._vis=e.isIntersecting;e.isIntersecting?draw(e.target):undraw(e.target)}),{root:v,rootMargin:'900px 0px'});
+  const io=V.io=new IntersectionObserver(es=>es.forEach(e=>{if(io!==V.io||!e.target.isConnected)return;e.target._vis=e.isIntersecting;e.isIntersecting?draw(e.target):undraw(e.target)}),{root:v,rootMargin:'900px 0px'});
   [...v.children].forEach(c=>V.io.observe(c));
   paintAll();paintAnnAll();if(typeof formPaintAll==='function')formPaintAll();upd();schedHi();
 }
@@ -491,14 +651,19 @@ async function draw(d){
       const buf=await inv('pdf_render',{page:n-1,width:px,prio:onScreen?2:1,raw:true});
       if(doc!==V.doc||sc!==V.scale||!d.isConnected||!d._vis){d._r=0;return}
       const bmp=await rawBitmap(buf);
+      if(doc!==V.doc||sc!==V.scale||!d.isConnected||!d._vis){bmp.close();d._r=0;return}
       const c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;c.style.width=w+'px';c.style.height=h+'px';
       c.getContext('2d',{alpha:false}).drawImage(bmp,0,0);bmp.close();
       d.appendChild(c);d._c=c;d._r=0;dropStale(d);return;
     }
     const pg=await doc.getPage(n);if(doc!==V.doc||sc!==V.scale||!d.isConnected){d._r=0;return}
     const vp=pg.getViewport({scale:sc}),dpr=Math.min(window.devicePixelRatio||1,2,Math.sqrt(16e6/(vp.width*vp.height))),c=document.createElement('canvas');
-    c.width=Math.floor(vp.width*dpr);c.height=Math.floor(vp.height*dpr);c.style.width=vp.width+'px';c.style.height=vp.height+'px';
     d.style.width=vp.width+'px';d.style.height=vp.height+'px';
+    if(d._stale&&d._stale._scale===sc&&d._stale._dpr===dpr){
+      d._c=d._stale;d._stale=null;d._r=0;return;
+    }
+    c._scale=sc;c._dpr=dpr;
+    c.width=Math.floor(vp.width*dpr);c.height=Math.floor(vp.height*dpr);c.style.width=vp.width+'px';c.style.height=vp.height+'px';
     const t=pg.render({canvasContext:c.getContext('2d',{alpha:false}),viewport:vp,transform:dpr!==1?[dpr,0,0,dpr,0,0]:null});
     V.tasks.set(d,t);await t.promise;V.tasks.delete(d);d.appendChild(c);d._c=c;dropStale(d);
   }catch(e){}
@@ -511,7 +676,7 @@ function lowRes(r,dpr){return (V.native&&r.width*dpr>4000)||r.width*r.height*dpr
 function schedHi(){clearTimeout(hiT);hiT=setTimeout(hiRender,140)}
 async function hiDoc(){
   if(!V.native)return V.doc;if(pjDoc&&pjFor===V.doc)return pjDoc;
-  if(pjDoc&&pjDoc.destroy)pjDoc.destroy();pjDoc=null;
+  disposePdf(pjDoc);pjDoc=null;
   const bytes=await workBytes();pjDoc=await pj().getDocument({data:bytes.slice(),password:V.pwd||undefined}).promise;pjFor=V.doc;return pjDoc}
 async function hiRender(){
   if(!V.doc||GZ)return;const v=$('#viewer'),R=v.getBoundingClientRect(),dpr=window.devicePixelRatio||1,sc=V.scale,tok=++hiTok,need=[];
@@ -563,7 +728,7 @@ function upd(){
   if(document.activeElement!==$('#pg'))$('#pg').value=n;
 }
 function mark(){const o=document.querySelector('.th.on');if(o)o.classList.remove('on');const t=document.querySelector('.th[data-n="'+V.cur+'"]');if(t){t.classList.add('on');if(!$('#side').hidden&&!$('#thumbs').hidden){const r=t.getBoundingClientRect(),p=$('#thumbs').getBoundingClientRect();if(r.top<p.top||r.bottom>p.bottom)t.scrollIntoView({block:'center'})}}}
-function goTo(n){if(!V.doc)return;n=Math.min(V.doc.numPages,Math.max(1,n|0));if(V.view==='single'){showSingle(n);return}$('#viewer').scrollTop=pages()[n-1].offsetTop-8}
+function goTo(n){if(!V.doc)return;window.RasmDesk?.remember?.(n);n=Math.min(V.doc.numPages,Math.max(1,n|0));if(V.view==='single'){showSingle(n);return}$('#viewer').scrollTop=pages()[n-1].offsetTop-8}
 function zoom(f){if(!V.doc)return;const v=$('#viewer'),r=v.scrollTop/v.scrollHeight;if(f)V.fit=false,V.fitMode=null,V.scale=Math.min(6,Math.max(.2,V.scale*f));else V.fit=true,V.fitMode='w';fitScale();build();v.scrollTop=r*v.scrollHeight}
 function setFit(m){if(!V.doc)return;const v=$('#viewer'),r=v.scrollTop/v.scrollHeight;V.fitMode=m;
   if(m==='w'||m==='p')V.fit=true;else{V.fit=false;V.scale=m==='a4'?793.7/V.base.width:1}
@@ -575,7 +740,8 @@ function anchorAt(cx,cy){const v=$('#viewer');let best=null,bd=1e9;
   return()=>{const q=best.getBoundingClientRect();v.scrollLeft+=q.left+fx*q.width-cx;v.scrollTop+=q.top+fy*q.height-cy}}
 function zoomAt(f,cx,cy){if(!V.doc)return;const v=$('#viewer'),old=V.scale,ns=Math.min(6,Math.max(.2,old*f));if(ns===old)return;
   const fix=anchorAt(cx,cy);V.fit=false;V.fitMode=null;V.scale=ns;fitScale();build();fix()}
-function relayout(){if(V.doc&&V.fit){fitScale();build()}}
+// A resize during form loading belongs to the upcoming first layout.
+function relayout(){if(V.doc&&V.fit&&$('#viewer')._doc===V.doc){const old=V.scale;fitScale();if(old!==V.scale)build()}}
 /* smooth pinch / Ctrl+wheel zoom: stretch pages live, redraw sharply once the gesture stops */
 let GZ=null;
 function zoomLive(f,cx,cy){
@@ -595,17 +761,31 @@ function zoomCommit(){
 }
 
 /* ---------- sidebar ---------- */
-function buildSide(){
-  hlSoon();
-  const th=$('#thumbs'),ol=$('#outline');th.innerHTML='';ol.innerHTML='';if(V.tio)V.tio.disconnect();
-  if(!V.native){th.innerHTML='<p class="note">Thumbnails and bookmarks are available in the Windows app.</p>';return}
+function clearSide(){
+  if(V.tio)V.tio.disconnect();V.tio=null;
+  const th=$('#thumbs');for(const d of th.children)unthumb(d);
+  th.replaceChildren();$('#outline').replaceChildren();sideRequest=null;
+}
+let sideRequest=null;
+function buildSide(){clearSide();ensureSide();hlSoon()}
+function ensureSide(){
+  if(!V.doc||$('#side').hidden)return;
+  const th=$('#thumbs'),ol=$('#outline');
+  if(!V.native){if(!th.firstChild)th.innerHTML='<p class="note">Thumbnails and bookmarks are available in the Windows app.</p>';return}
+  if(!ol.hidden&&!ol.firstChild&&!sideRequest){
+    const doc=V.doc,token=sideRequest={};
+    inv('pdf_outline').then(r=>{
+      if(doc!==V.doc||token!==sideRequest)return;
+      ol.innerHTML=r.length?r.map(x=>'<div class="ol" data-p="'+x[2]+'" style="padding-left:'+(6+x[1]*14)+'px">'+esc(x[0]||'(untitled)')+'</div>').join(''):'<p class="note">This document has no bookmarks.</p>';
+    }).catch(()=>{}).finally(()=>{if(sideRequest===token)sideRequest=null});
+  }
+  if(th.hidden||th.firstChild)return;
   const fr=document.createDocumentFragment(),tw=150;
   for(let i=1;i<=V.doc.numPages;i++){const[w,h]=V.sizes[i-1],d=document.createElement('div');d.className='th';d.dataset.n=i;d.tabIndex=0;d.setAttribute('role','listitem');d.setAttribute('aria-label','Page '+i);d.innerHTML='<div class="im" style="width:'+tw+'px;height:'+Math.round(h/w*tw)+'px"></div><span>'+i+'</span><button class="thm" title="Page options: rotate, move, insert, delete" aria-label="Page '+i+' options">⋯</button>';fr.appendChild(d)}
   th.appendChild(fr);
-  V.tio=new IntersectionObserver(es=>es.forEach(e=>{e.target._vis=e.isIntersecting;e.isIntersecting?thumb(e.target):unthumb(e.target)}),{root:th,rootMargin:'300px 0px'});
+  const io=V.tio=new IntersectionObserver(es=>es.forEach(e=>{if(io!==V.tio||!e.target.isConnected)return;e.target._vis=e.isIntersecting;e.isIntersecting?thumb(e.target):unthumb(e.target)}),{root:th,rootMargin:'300px 0px'});
   [...th.children].forEach(c=>V.tio.observe(c));mark();
-  const doc=V.doc;
-  inv('pdf_outline').then(r=>{if(doc!==V.doc)return;ol.innerHTML=r.length?r.map(x=>'<div class="ol" data-p="'+x[2]+'" style="padding-left:'+(6+x[1]*14)+'px">'+esc(x[0]||'(untitled)')+'</div>').join(''):'<p class="note">This document has no bookmarks.</p>'}).catch(()=>{});
+
 }
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 /* the picture of page d in the viewer once it is drawn, or null when it is not on its way */
@@ -626,7 +806,7 @@ async function thumb(d){
     if(pv&&(pv._c||pv._r||pv._vis||nearView(pv))){const c=await viewerCanvas(pv,doc);
       if(c){const k=Math.min(1,300/c.width),t=document.createElement('canvas');t.width=Math.max(1,Math.round(c.width*k));t.height=Math.max(1,Math.round(c.height*k));
         const x=t.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,0,0,t.width,t.height);blob=await new Promise(r=>t.toBlob(r,'image/png'))}}
-    if(!blob&&doc===V.doc)blob=new Blob([await inv('pdf_render',{page:n-1,width:300,prio:0})],{type:'image/png'});
+    if(!blob&&doc===V.doc&&d.isConnected&&d._vis)blob=new Blob([await inv('pdf_render',{page:n-1,width:300,prio:0})],{type:'image/png'});
     if(doc!==V.doc||!d._vis||!d.isConnected||!blob){d._r=0;return}
     d._u=URL.createObjectURL(blob);const im=document.createElement('img');im.src=d._u;d.firstChild.appendChild(im);
   }catch(e){}
@@ -637,8 +817,8 @@ $('#thumbs').onclick=e=>{const t=e.target.closest('.th');if(t)goTo(+t.dataset.n)
 $('#outline').onclick=e=>{const t=e.target.closest('.ol');if(t&&+t.dataset.p>=0)goTo(+t.dataset.p+1)};
 document.querySelectorAll('#side .tabs button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('#side .tabs button').forEach(x=>x.classList.toggle('on',x===b));
-  $('#thumbs').hidden=b.dataset.s!=='thumbs';$('#outline').hidden=b.dataset.s!=='outline';$('#hls').hidden=b.dataset.s!=='hls';if(b.dataset.s==='hls')hlBuild()});
-function toggleSide(){if(!V.doc)return;$('#side').hidden=!$('#side').hidden;relayout();hlSoon()}
+  $('#thumbs').hidden=b.dataset.s!=='thumbs';$('#outline').hidden=b.dataset.s!=='outline';$('#hls').hidden=b.dataset.s!=='hls';ensureSide();if(b.dataset.s==='hls')hlBuild()});
+function toggleSide(){if(!V.doc)return;$('#side').hidden=!$('#side').hidden;relayout();ensureSide();hlSoon()}
 /* ---------- markups list: every markup in one place, filter, jump, copy, export ---------- */
 var hlSort='page',hlF='all',hlT=0;
 const hlOn=()=>!$('#side').hidden&&!$('#hls').hidden;
@@ -861,13 +1041,18 @@ function selText(){const s=V.sel;if(!s)return'';const ch=V.cache.get(s.n)||[];re
 const cleanText=t=>t.replace(/\r\n?/g,'\n').replace(/[\uFB50-\uFDFF\uFE70-\uFEFF]+/g,x=>x.normalize('NFKC')).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF\uFEFF]/g,'').replace(/[ \t]+\n/g,'\n');
 async function copyText(t){
   if(!t||!t.trim()){toast('No text to copy',2000);return false}
-  try{await navigator.clipboard.writeText(t);toast('Copied',1200);return true}catch(e){}
+  try{await navigator.clipboard.writeText(t);window.RasmDesk?.copied(t);toast('Copied',1200);return true}catch(e){}
   const a=document.activeElement,ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';
-  document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}ta.remove();if(a&&a.focus)try{a.focus()}catch(e){}
+  (document.querySelector('dialog.rd[open]')||($('#tools').open?$('#tools'):document.body)).appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}ta.remove();if(a&&a.focus)try{a.focus()}catch(e){}
+  if(ok)window.RasmDesk?.copied(t);
   toast(ok?'Copied':'Could not copy the text',ok?1200:3000);return ok}
 const copySel=()=>copyText(selText());
 /* every word on a page, as if dragged from the first to the last */
-async function selectPage(n){if(!V.doc||!n)return false;const ch=await pageText(n);if(!ch.length){toast('This page has no text. Use Tools, Text from scan, to read it.',4000);return false}
+async function selectPage(n){if(!V.doc||!n)return false;
+  const doc=V.doc,gen=TXG.gen,ch=await pageText(n);
+  if(doc!==V.doc||gen!==TXG.gen)return false;
+  if(V.selId!=null)selectAnn(null);
+  if(!ch.length){toast('This page has no text. Use Tools, Text from scan, to read it.',4000);return false}
   const old=V.sel&&V.sel.n;V.sel={n,a:0,b:ch.length-1,drag:false};if(old&&old!==n)paintPage(old);paintPage(n);return true}
 
 /* ---------- find ---------- */
@@ -913,7 +1098,7 @@ $('#fNext').onclick=()=>hit(V.hi+1);$('#fPrev').onclick=()=>hit(V.hi-1);$('#fX')
 
 /* ---------- open / recent / drop ---------- */
 const recents=()=>{try{return JSON.parse(localStorage.recent||'[]')}catch(e){return[]}};
-function remember(f){if(!f._path)return;const r=recents().filter(x=>x.path!==f._path);r.unshift({name:f.name,path:f._path});try{localStorage.recent=JSON.stringify(r.slice(0,6))}catch(e){}showRecent()}
+function remember(f){if(!f._path)return;const r=recents().filter(x=>x.path!==f._path);r.unshift({name:f.name,path:f._path});try{localStorage.recent=JSON.stringify(r.slice(0,6))}catch(e){}}
 function showRecent(){const r=recents();$('#rec').innerHTML=r.length?'<div class="rh"><h2>Recent</h2><a href="#" data-clear="1">Clear list</a></div><div class="rl">'+r.map((x,i)=>'<button data-i="'+i+'" title="'+esc(x.path)+'"><span class="rd"><i></i><i></i><i></i></span><span class="rt"><b>'+esc(x.name)+'</b><small data-keep>'+esc(String(x.path).replace(/[\\/][^\\/]*$/,''))+'</small></span></button>').join('')+'</div>':'';showLib()}
 $('#rec').onclick=e=>{if(e.target.closest('[data-clear]')){e.preventDefault();try{localStorage.recent='[]'}catch(_){}showRecent();return}const b=e.target.closest('button[data-i]');if(b){const x=recents()[+b.dataset.i];if(x)openNew({name:x.name,_path:x.path})}};
 /* ---------- My Library: the user's books, with their cover, the page they stopped on, and
@@ -987,7 +1172,7 @@ function libSeen(){if(!LIB||!V.doc||!V.src||!V.src._path)return;const l=libGet()
   const n=V.doc.numPages;b.n=n;b.r=1;b.o=Date.now();let fin=false;
   if(!b.done&&n>1&&V.cur>=n&&(b.lp||0)<n){b.done=1;fin=true}
   b.lp=V.cur;libPut(l);if(fin)toast('Finished! Marked as finished in My Library',3500)}
-function setHome(on){on=!!on&&!!V.doc;document.body.classList.toggle('home',on);$('#bLib').classList.toggle('on',on);if(on){hidePop();showLib();$('#empty').scrollTop=0}}
+function setHome(on){on=!!on&&!!V.doc;document.body.classList.toggle('home',on);$('#bLib').classList.toggle('on',on);if(on){hidePop();showRecent();$('#empty').scrollTop=0}}
 $('#bLib').hidden=!LIB;
 $('#bLib').onclick=()=>{if(V.doc)setHome(!document.body.classList.contains('home'));else{showLib();$('#empty').scrollTop=0}};
 $('#lib').onclick=e=>{const t=e.target;
@@ -1001,7 +1186,12 @@ $('#lib').onclick=e=>{const t=e.target;
 const openNew=f=>openTab(f);
 async function pick(){
   if(T){const p=await inv('pick_pdf');if(p)openNew({name:base(p),_path:p})}
-  else $('#file').click();
+  else{
+    // Begin loading PDF.js while the browser shows the picker. Do not await here:
+    // opening the picker needs the original user gesture.
+    prepareViewerWorker().catch(()=>{});
+    $('#file').click();
+  }
 }
 $('#file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f&&isPdf(f.name))openTab(f)};
 async function dropPaths(paths){
@@ -1035,12 +1225,28 @@ document.addEventListener('keydown',e=>{
   if(e.ctrlKey){
     const k=/^Key[A-Z]$/.test(e.code||'')?e.code.slice(3).toLowerCase():e.key.toLowerCase();
     const inSel=inInput&&(()=>{const x=document.activeElement;try{return x.selectionStart!==x.selectionEnd}catch(_){return false}})();
+    const free=!inInput&&!e.altKey&&!document.querySelector('dialog[open]');
+    /* the usual PDF-reader keys: Ctrl+Shift+Plus / Minus turn the current page right / left,
+       Ctrl+1 actual size, Ctrl+2 fit page, Ctrl+Shift+N go to page, Ctrl+L full screen,
+       Ctrl+Home / End first / last page, Ctrl+Shift+F search all open documents */
+    const plus=e.code==='Equal'||e.code==='NumpadAdd'||e.key==='+',minus=e.code==='Minus'||e.code==='NumpadSubtract'||e.key==='_';
+    if(e.shiftKey&&(plus||minus)&&!inInput&&!e.altKey){e.preventDefault();if(V.doc&&!document.querySelector('dialog[open]'))rotatePage(plus?90:-90);return}
+    if(free&&!e.shiftKey&&(e.code==='Digit1'||e.code==='Numpad1')){e.preventDefault();setFit('1');return}
+    if(free&&!e.shiftKey&&(e.code==='Digit2'||e.code==='Numpad2')){e.preventDefault();setFit('p');return}
+    if(free&&e.shiftKey&&k==='n'&&V.doc){e.preventDefault();$('#pg').focus();$('#pg').select();return}
+    if(free&&e.shiftKey&&k==='f'&&window.RasmDesk&&TABS.length){e.preventDefault();window.RasmDesk.act('all');return}
+    if(free&&!e.shiftKey&&k==='l'){e.preventDefault();setFull(!FS);return}
+    if(free&&V.doc&&(e.key==='Home'||e.key==='End')){e.preventDefault();goTo(e.key==='Home'?1:V.doc.numPages);return}
     if(k==='o'){e.preventDefault();pick()}
     else if(k==='f'){e.preventDefault();showFind()}
     else if(k==='b'){e.preventDefault();toggleSide()}
     else if(k==='g'&&V.doc){e.preventDefault();$('#pg').focus();$('#pg').select()}
     else if(k==='p'){e.preventDefault();openPrint()}
-    else if(k==='c'&&V.sel&&!inSel){e.preventDefault();copySel()}
+    else if(k==='c'&&!inSel&&!document.querySelector('dialog[open]')&&(!inInput||document.activeElement===$('#q'))){
+      const mark=V.selId!=null&&V.ann.find(a=>a.id===V.selId);
+      if(mark&&annText(mark)){e.preventDefault();copyText(annText(mark))}
+      else if(V.sel){e.preventDefault();copySel()}
+    }
     else if(k==='a'&&!inInput&&V.doc&&!document.querySelector('dialog[open]')){e.preventDefault();selectPage(V.cur)}
     else if(!inInput&&(k==='+'||k==='=')){e.preventDefault();zoom(1.2)}
     else if(!inInput&&k==='-'){e.preventDefault();zoom(1/1.2)}
@@ -1167,7 +1373,7 @@ function annEl(a,ph){
       if(lab)o+='<text x="'+f(pos[0])+'" y="'+Y(pos[1]+4*U)+'" font-size="'+f(12*U)+'" text-anchor="middle" font-weight="600" fill="'+c+'" stroke="#fff" stroke-width="'+f(3*U)+'" paint-order="stroke" font-family=\''+FONT+'\'>'+esc(lab)+'</text>';
       break}
   }
-  return a.id>0?'<g data-id="'+a.id+'">'+o+'</g>':'<g>'+o+'</g>';
+  return a.id>0?'<g data-id="'+a.id+'"'+(a.type==='text'||a.type==='callout'?' data-note=""':'')+'>'+o+'</g>':'<g>'+o+'</g>';
 }
 function shapeAnn(o,U){const w=2*U*V.sz,b={id:-1,p:o.n,c:V.color,w};
   if(o.kind==='line'||o.kind==='arrow')return{...b,type:o.kind,fx:o.p0[0],fy:o.p0[1],tx:o.cur[0],ty:o.cur[1]};
@@ -1247,7 +1453,7 @@ function redo(){
   if(!V.ann.find(a=>a.id===V.selId))V.selId=null;
   pg.forEach(paintAnn);V.dirty=true;persist();updateSave();updateHistoryUi();
 }
-function selectAnn(id){const old=V.ann.find(a=>a.id===V.selId);V.selId=id;if(old)paintAnn(old.p);const n=V.ann.find(a=>a.id===id);if(n)paintAnn(n.p);updateHistoryUi();if(typeof syncSz==='function')syncSz()}
+function selectAnn(id){if(id!=null)clearSel();const old=V.ann.find(a=>a.id===V.selId);V.selId=id;if(old)paintAnn(old.p);const n=V.ann.find(a=>a.id===id);if(n)paintAnn(n.p);updateHistoryUi();if(typeof syncSz==='function')syncSz()}
 function delSel(){const a=V.ann.find(x=>x.id===V.selId);if(!a)return;pushUndo();V.ann=V.ann.filter(x=>x!==a);V.selId=null;changed(a.p)}
 /* corner i (0 bottom-left, 1 bottom-right, 2 top-right, 3 top-left) of a highlight, underline or
    strikethrough dragged by dx, dy: every part of it keeps its place inside the whole box, so a
@@ -1273,11 +1479,13 @@ function updateSave(){if(V.src){const d=V.dirty?'• ':'';document.title=d+V.src
    moved or renamed, and has no 5 MB cap). The web app keeps using browser storage by path. */
 const draftKeys=new WeakMap();
 const mkKey=(file=V.src)=>file&&(file._path?'mk:'+file._path:draftKeys.get(file));
-async function identifyDraft(file){
+async function identifyDraft(file,read){
   if(file._path||draftKeys.has(file))return;
   /* Big files are not read whole just to name their draft (phones run out of memory): name and size */
   if(!crypto.subtle||!(file.size<=48*1048576)){draftKeys.set(file,'mk:f:'+file.name+':'+(file.size||0));return}
-  const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+  const bytes=new Uint8Array(await file.arrayBuffer());
+  if(read){read.file=file;read.bytes=bytes}
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
   const hex=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
   draftKeys.set(file,'mk:sha256:'+hex);
 }
@@ -1312,9 +1520,9 @@ function mkWrite(src,k){
     return mkEnq(k,()=>inv('mk_save',{path:src._path,json:json===base_?'':json}).then(()=>mkDone(k,true),e=>{toast('Could not keep markup between sessions: '+friendlyErr(e),4000);diag('draft.fail',{k:errKind(e)});return mkDone(k,false)}))}
   return mkEnq(k,()=>{try{if(json&&json!==base_)localStorage.setItem(k,json);else localStorage.removeItem(k);return mkDone(k,true)}catch(e){toast('Could not keep markup between sessions (storage full)',4000);return mkDone(k,false)}})}
 /* The kept markup for a file: {ann, cal, form, pages} or null. */
-async function mkRead(f){await identifyDraft(f);const k=mkKey(f);if(!k)return null;
+async function mkRead(f,prep){await identifyDraft(f);const k=mkKey(f);if(!k)return null;
   try{
-    if(T&&f._path){const t=await inv('mk_load',{path:f._path});if(t)return JSON.parse(t);
+    if(T&&f._path){const t=prep?prep[2]:await inv('mk_load',{path:f._path});if(t)return JSON.parse(t);
       /* markup kept by older versions in browser storage moves to the app data folder */
       const old=localStorage.getItem(k);if(old){await inv('mk_save',{path:f._path,json:old});localStorage.removeItem(k);return JSON.parse(old)}
       /* 1.0.4: drafts an older Rasm kept by size, start and end (not by exact identity) are never
@@ -1353,13 +1561,13 @@ async function formInit(f,rb){
   V._mkForm=null}
 /* Reads Rasm's own annotations back out of a PDF. Returns the PDF without them (what the
    engine should draw) and the marks, or null when the file has none. */
-async function importMarks(f){
+async function importMarks(f,input,marked){
   let bytes=null,has;
-  if(T&&f._path)has=await inv('pdf_has_rasm',{path:f._path});
-  else{bytes=await srcBytes(f);has=RasmAnnots.hasMarker(bytes)||RasmAnnots.hasMarker(bytes,'/RasmCal')}
+  if(T&&f._path)has=marked===undefined?await inv('pdf_has_rasm',{path:f._path}):marked;
+  else{bytes=input||await srcBytes(f);has=RasmAnnots.hasMarker(bytes)||RasmAnnots.hasMarker(bytes,'/RasmCal')}
   if(!has)return null;
   if(T&&f._path&&!V.noNative){
-    let r;try{r=await inv('marks_take',{path:f._path})}catch(e){r=undefined}
+    let r;try{r=await inv('marks_take',{path:f._path})}catch(e){if(String(e).includes('CHANGED_OUTSIDE'))throw e;r=undefined}
     if(r===null)return null;if(r)return{path:r.path,anns:r.anns,cal:r.cal}}
   const pdf=await PDFDocument.load(bytes||await srcBytes(f),{ignoreEncryption:true,updateMetadata:false});
   if(pdf.isEncrypted)return null;
@@ -1380,7 +1588,7 @@ function cancelCapture(){
   if(D)pg.add(D.n);
   V.draft=null;
   if(V.doc)pg.forEach(paintAnn)}
-function setTool(t){V.tool=t;cancelCapture();V.pending=null;{const vw=$('#viewer'),keep=[...vw.classList].filter(c=>/^vm-|^extracting$/.test(c));vw.className='t-'+t;keep.forEach(c=>vw.classList.add(c))} /* the page display mode (single, two pages) stays */
+function setTool(t){window.RasmDesk?.stopArea?.();V.tool=t;cancelCapture();V.pending=null;{const vw=$('#viewer'),keep=[...vw.classList].filter(c=>/^vm-|^extracting$/.test(c));vw.className='t-'+t;keep.forEach(c=>vw.classList.add(c))} /* the page display mode (single, two pages) stays */
   document.querySelectorAll('#mk [data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===t||(b.dataset.tool==='hl'&&(t==='ul'||t==='st'))));
   if(TM[t]){lastTM=t;const bh=document.querySelector('#mk [data-tool="hl"]'),ic=bh&&bh.querySelector('.ic'),lb=bh&&bh.querySelector('.lb');if(ic)ic.innerHTML=TM[t][1];if(lb)lb.textContent=TM[t][0]}
   if(SH[t]){const ic=$('#bShape .ic');if(ic)ic.innerHTML=SH[t][1]}
@@ -1389,7 +1597,10 @@ function setTool(t){V.tool=t;cancelCapture();V.pending=null;{const vw=$('#viewer
 /* a signature or stamp waiting to be placed belongs to the document it was chosen for: it is never
    placed on another one (tab switch, document closed meanwhile) */
 function startPending(o){if(!V.doc)return;setTool('select');V.pending=Object.assign({},o,{doc:V.src});$('#viewer').classList.add('pend');toast('Click on the page to place it',3500)}
-function placePending(n,p){const o=V.pending;V.pending=null;$('#viewer').classList.remove('pend');if(!o||o.doc!==V.src)return;const U=UN(n),w=(o.kind==='sig'?150:170)*U*V.sz,h=w*o.ratio;
+function placePending(n,p){const o=V.pending;V.pending=null;$('#viewer').classList.remove('pend');if(!o||o.doc!==V.src)return;
+  if(o.kind==='rdText'){if(V.locked||licLocked)return;
+    const a=addAnn({type:'text',p:n,x:p[0],y:p[1],size:o.points,text:o.text,c:V.color});selectAnn(a.id);return}
+  const U=UN(n),w=(o.kind==='sig'?150:170)*U*V.sz,h=w*o.ratio;
   const a=addAnn({type:'img',p:n,x:p[0]-w/2,y:p[1]-h/2,w,h,src:o.src,kind:o.kind||'',label:o.label||''});selectAnn(a.id)}
 document.querySelectorAll('#mk [data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
 if(TOUCH){const _st=setTool;setTool=function(t){_st(t);const b=document.querySelector('#mk button.on');if(b&&document.body.classList.contains('mkon'))b.scrollIntoView({block:'nearest',inline:'nearest'})}}
@@ -1486,14 +1697,19 @@ function mkStamp(text,color){
 
 /* text editor (text + callout) */
 function openEditor(n,pos,ann,extra){
+  if(V.locked||licLocked)return;
+  clearSel();
+  const doc=V.doc;
   const d=pages()[n-1],U=UN(n),sz=ann?ann.size:14*U*V.sz,sc=V.scale,x=ann?ann.x:pos[0],y=ann?ann.y:pos[1],col=ann?ann.c:V.color;
   const ta=document.createElement('textarea');ta.className='ed';ta.value=ann?ann.text:'';ta.rows=ann?ann.text.split('\n').length:1;
   Object.assign(ta.style,{left:x*sc+'px',top:(pageH(n)-y)*sc+'px',fontSize:sz*sc+'px',color:col,minWidth:Math.max(120,sz*sc*8)+'px'});
   d.appendChild(ta);ta.focus();let done=false;
   const fin=ok=>{if(done)return;done=true;const t=ta.value.trim();ta.remove();
+    if(doc!==V.doc||V.locked||licLocked||(ann&&!V.ann.includes(ann)))return;
     if(ok&&t){
       if(ann){pushUndo();V.ann[V.ann.indexOf(ann)]={...ann,text:t};changed(n)}
-      else{const a={type:extra&&extra.tip?'callout':'text',p:n,x,y,text:t,size:sz,c:col};if(extra&&extra.tip){a.tx=extra.tip[0];a.ty=extra.tip[1]}addAnn(a)}
+      else{const a={type:extra&&extra.tip?'callout':'text',p:n,x,y,text:t,size:sz,c:col};if(extra&&extra.tip){a.tx=extra.tip[0];a.ty=extra.tip[1]}addAnn(a);ann=a}
+      selectAnn(ann.id)
     }else paintAnn(n)};
   ta.onblur=()=>fin(true);
   ta.onkeydown=ev=>{ev.stopPropagation();if(ev.key==='Escape')fin(false);else if(ev.key==='Enter'&&ev.ctrlKey)fin(true)};
@@ -1716,7 +1932,7 @@ const canSaveInPlace=()=>!!(T&&V.src&&V.src._path&&!V.noNative);
 /* IA-01: a save is a transaction bound to one document. It waits its turn with tab switches
    and other saves (the same queue as openTab), nothing can be edited while it runs, and its
    end only touches the document and tab it started with. */
-function saveInPlace(force){return docTx(()=>saveTx1(force))}
+function saveInPlace(force){return docTx(()=>saveTx1(force===true))}
 /* RC2-01: the one transaction for everything that writes the open document to disk: Save,
    Save as, direct tools, save before close or update, signed copies. The document is the one
    on screen when it was asked for; it waits its turn with tab switches and other saves; if
@@ -1795,7 +2011,7 @@ viewer.addEventListener('mousedown',async e=>{
   if(e.button!==0||!V.doc||e.target.tagName==='TEXTAREA')return;
   const d=e.target.closest('.pg'),n=d?+d.dataset.n:0;
   if(V.pending){if(d){e.preventDefault();placePending(n,ptOf(e,d,n))}return}
-  if(V.tool==='select'){
+  if(V.tool==='select'||(V.tool==='text'&&e.target.closest('.an [data-note]'))){
     const hd=e.target.closest('[data-h]'),g=e.target.closest('[data-id]');
     if(d&&(hd||g)){const id=hd?V.selId:+g.dataset.id,a=V.ann.find(x=>x.id===id);
       if(a){
@@ -1834,19 +2050,68 @@ viewer.addEventListener('mousedown',async e=>{
   }
   if(V.op&&!V.op.doc)V.op.doc=V.doc;
 });
-/* right-click on a page: Copy the selected text, or select all the text of that page */
+/* Keep the menu tied to the clicked page/mark, even when a different page has a selection. */
+function hidePageMenu(){const m=$('#cmenu');if(m){m.hidden=true;m.onclick=null}}
 viewer.addEventListener('contextmenu',e=>{
-  const d=e.target.closest('.pg');if(!d||!V.doc||e.target.closest('textarea,input'))return;
-  e.preventDefault();const n=+d.dataset.n,has=V.sel&&V.sel.a!==V.sel.b||(V.sel&&V.sel.n===n);
-  let m=$('#cmenu');if(!m){m=document.createElement('div');m.id='cmenu';m.setAttribute('role','menu');document.body.appendChild(m);
+  const d=e.target.closest('.pg');
+  if(!d||!V.doc||e.target.closest('textarea,input,select,[contenteditable]'))return;
+  e.preventDefault();
+  const n=+d.dataset.n,doc=V.doc,pos=ptOf(e,d,n),g=e.target.closest('.an [data-id]');
+  const id=g?+g.dataset.id:e.target.closest('.an [data-h]')?V.selId:null;
+  const a=id==null?null:V.ann.find(x=>x.id===id&&x.p===n);
+  const writable=()=>!licLocked&&!V.locked;
+  const actions=new Map();
+  let m=$('#cmenu');
+  if(!m){
+    m=document.createElement('div');m.id='cmenu';m.setAttribute('role','menu');document.body.appendChild(m);
     m.addEventListener('mousedown',ev=>ev.stopPropagation());
-    m.addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b)return;m.hidden=true;
-      if(b.dataset.a==='copy')copySel();else if(b.dataset.a==='all'){if(await selectPage(+m.dataset.n))copySel()}else if(b.dataset.a==='sel')selectPage(+m.dataset.n)})}
-  m.dataset.n=n;
-  m.innerHTML=(has?'<button role="menuitem" data-a="copy">Copy</button>':'')+'<button role="menuitem" data-a="sel">Select all text on this page</button><button role="menuitem" data-a="all">Copy all text on this page</button>';
-  m.hidden=false;const W=m.offsetWidth,H=m.offsetHeight;m.style.left=Math.min(e.clientX,innerWidth-W-4)+'px';m.style.top=Math.min(e.clientY,innerHeight-H-4)+'px'});
-window.addEventListener('mousedown',()=>{const m=$('#cmenu');if(m)m.hidden=true});
-window.addEventListener('blur',()=>{const m=$('#cmenu');if(m)m.hidden=true});
+    m.addEventListener('keydown',ev=>{
+      const items=[...m.querySelectorAll('button')],i=items.indexOf(document.activeElement);
+      if(ev.key==='Escape'||ev.key==='Tab'){ev.stopPropagation();hidePageMenu();return}
+      if(!['ArrowDown','ArrowUp','Home','End'].includes(ev.key))return;
+      ev.preventDefault();ev.stopPropagation();
+      items[ev.key==='Home'?0:ev.key==='End'?items.length-1:(i+(ev.key==='ArrowUp'?-1:1)+items.length)%items.length].focus();
+    });
+  }
+  m.replaceChildren();
+  const item=(key,en,ar,fn)=>{
+    const b=document.createElement('button');b.type='button';b.dataset.a=key;
+    b.setAttribute('role','menuitem');b.setAttribute('data-keep','');
+    b.textContent=LANG==='ar'?ar:en;m.appendChild(b);actions.set(key,fn);
+  };
+  if(a){
+    if(writable())selectAnn(a.id);
+    if(annText(a))item('copy','Copy text','نسخ النص',()=>copyText(annText(a)));
+    if(writable()){
+      if(['text','callout','tedit'].includes(a.type))item('edit','Edit text','تعديل النص',()=>{
+        if(writable()){if(a.type==='tedit')teEdit(a);else openEditor(n,null,a)}
+      });
+      item('delete','Delete mark','حذف التعليق',()=>{if(writable()&&V.selId===id)delSel()});
+    }
+  }
+  if(!a||!actions.size){
+    if(V.sel&&V.sel.n===n)item('copy','Copy selection','نسخ التحديد',copySel);
+    if(V.native||ocrPage(n)){
+      item('sel','Select all text on this page','تحديد نص الصفحة',()=>selectPage(n));
+      item('all','Copy all text on this page','نسخ نص الصفحة بالكامل',async()=>{if(await selectPage(n))copySel()});
+    }
+    if(writable())item('new','Add text here','إضافة نص هنا',()=>{if(writable()){setTool('select');openEditor(n,pos,null)}});
+    item('find','Find in document','بحث في المستند',showFind);
+    if(!licLocked)item('ocr','Text from scan (OCR)','استخراج النص (OCR)',()=>{if(!licLocked)showTools('ocr')});
+  }
+  window.RasmDesk?.menu(item,n,a);
+  m.onclick=ev=>{
+    const b=ev.target.closest('button');if(!b)return;
+    hidePageMenu();
+    if(V.doc===doc&&d.isConnected&&(!a||V.ann.includes(a)))actions.get(b.dataset.a)();
+  };
+  m.style.left=m.style.top='4px';m.hidden=false;
+  m.style.left=Math.max(4,Math.min(e.clientX,innerWidth-m.offsetWidth-4))+'px';
+  m.style.top=Math.max(4,Math.min(e.clientY,innerHeight-m.offsetHeight-4))+'px';
+  m.firstElementChild.focus({preventScroll:true});
+});
+for(const event of ['mousedown','blur','resize'])window.addEventListener(event,hidePageMenu);
+viewer.addEventListener('scroll',hidePageMenu,{passive:true});
 viewer.addEventListener('dblclick',e=>{
   const g=e.target.closest('[data-id]'),a=g&&V.ann.find(x=>x.id===+g.dataset.id);
   if(V.tool==='select'&&a&&a.type==='tedit'){if(!pages()[a.p-1]||!pages()[a.p-1].querySelector('input.ted'))teEdit(a);return}
@@ -1918,15 +2183,22 @@ document.addEventListener('keydown',e=>{
 /* ---------- tabs: several PDFs in one window ---------- */
 const TABS=[];let curTab=null;
 const tkey=f=>f._path||draftKeys.get(f)||('f:'+f.name+':'+(f.size||0));
-function snapTab(t){if(!t||!V.doc)return;t.snap={rev:V.rev,pageOps:V.pageOps,form:V.form,ann:V.ann,undo:V.undo,redo:V.redo,cal:V.cal,nid:V.nid,rb:V.rotBytes,wp:V.workPath,tk:V.taken,ocr:V.ocr,pwd:V.pwd,fit:V.fit,fitMode:V.fitMode,scale:V.scale,sl:viewer.scrollLeft,st:viewer.scrollTop,cur:V.cur,dirty:V.dirty,rp:V.reloadPending}}
-function restoreSnap(t){const n=t.snap;if(!n||!V.doc)return;
-  Object.assign(V,{ann:n.ann,undo:n.undo,redo:n.redo,cal:n.cal,nid:n.nid,form:n.form||null,pageOps:n.pageOps||[],dirty:!!n.dirty,reloadPending:n.rp||null});if(n.ocr)V.ocr=n.ocr;
-  V.fit=n.fit;V.fitMode=n.fitMode;if(!n.fit)V.scale=n.scale;fitScale();build();viewer.scrollLeft=n.sl;viewer.scrollTop=n.st;updateHistoryUi();updateSave();setTimeout(()=>{if(V.doc){paintAnnAll();viewer.scrollLeft=n.sl;viewer.scrollTop=n.st}},60)}
+function snapTab(t){if(!t||!V.doc)return;t.snap={file:t.f,sec:V.sec,native:V.native,base:mkBase,picture:viewKey(),count:V.doc.numPages,view:V.view,rev:V.rev,pageOps:V.pageOps,form:V.form,ann:V.ann,undo:V.undo,redo:V.redo,cal:V.cal,nid:V.nid,rb:V.rotBytes,wp:V.workPath,tk:V.taken,ocr:V.ocr,pwd:V.pwd,fit:V.fit,fitMode:V.fitMode,scale:V.scale,sl:viewer.scrollLeft,st:viewer.scrollTop,cur:V.cur,dirty:V.dirty,rp:V.reloadPending}}
+function restoreSnap(f,n){
+  mkBase=n.base||'';
+  Object.assign(V,{src:f,selId:null,_mkForm:null,ann:n.ann,undo:n.undo,redo:n.redo,cal:n.cal,nid:n.nid,
+    form:n.form||null,pageOps:n.pageOps||[],dirty:!!n.dirty,reloadPending:n.rp||null,ocr:n.ocr||null,
+    fit:n.fit,fitMode:n.fitMode,scale:n.scale,cur:Math.min(V.doc.numPages,Math.max(1,n.cur||1))});
+}
 const tabDirty=t=>t===curTab?!!V.dirty:!!(t.snap&&t.snap.dirty);
 function renderTabs(){
-  const el=$('#dtabs'),show=TABS.length>=2;el.hidden=!show;
-  el.innerHTML=TABS.map((t,i)=>'<div class="dt'+(t===curTab?' on':'')+'" data-i="'+i+'" title="'+esc(t.f._path||t.name)+'"><span>'+(tabDirty(t)?'• ':'')+esc(t.name)+'</span><button data-x="'+i+'" title="Close (Ctrl+W)">✕</button></div>').join('')+'<button class="plus" id="dtNew" title="Open another PDF (Ctrl+O)">+</button>';
-  setTimeout(relayout,0)}
+  window.RasmDesk?.sync();
+  const el=$('#dtabs'),show=TABS.length>=2,changed=el.hidden===show;el.hidden=!show;
+  const html=TABS.map((t,i)=>'<div class="dt'+(t===curTab?' on':'')+'" data-i="'+i+'" title="'+esc(t.f._path||t.name)+'"><span>'+(tabDirty(t)?'• ':'')+esc(t.name)+'</span><button data-x="'+i+'" title="Close (Ctrl+W)">✕</button></div>').join('')+'<button class="plus" id="dtNew" title="Open another PDF (Ctrl+O)">+</button>';
+  if(el._tabs!==html){el.innerHTML=html;el._tabs=html}
+  // Opening a new document already reads the new dimensions in fitScale().
+  if(changed&&curTab&&V.src===curTab.f)relayout();
+}
 /* R-02: every way of opening (picker, Recent, library, Explorer, drag and drop, results of the
    Tools, tab switches) comes through here, one at a time, so two opens never interleave. */
 let tabQ=Promise.resolve();
@@ -1937,19 +2209,20 @@ async function backTo(prev){
   curTab=prev;
   if(V.doc&&V.src&&tkey(V.src)===prev.k){if(T&&!V.noNative){const s=await inv('pdf_activate',{key:prev.k}).catch(()=>null);if(s)return}}
   /* the engine let it go meanwhile: open it again with everything the tab holds */
-  const ok=await openDoc(prev.f,prev.snap&&prev.snap.pwd||undefined,Object.assign({fromTab:1},prev.snap?{rb:prev.snap.rb,wp:prev.snap.wp,tk:prev.snap.tk,reuse:true}:{}));
-  if(ok&&prev.snap)restoreSnap(prev);
+  const ok=await openDoc(prev.f,prev.snap&&prev.snap.pwd||undefined,Object.assign({fromTab:1},prev.snap?{rb:prev.snap.rb,wp:prev.snap.wp,tk:prev.snap.tk,reuse:true,snapshot:prev.snap}:{}));
   if(!ok){curTab=null;if(!V.doc)closeDoc()}}
 async function openTab1(f,pwd){
   if(V.updLock){toast('Rasm is installing an update. Open the file again once it restarts.',6000);return false}
-  await identifyDraft(f);
+  if(!T)prepareViewerWorker().catch(()=>{});
+  const read={};await identifyDraft(f,read);
   const k=tkey(f);let t=TABS.find(x=>x.k===k);
   if(t&&t===curTab&&V.doc)return true;
+  if(GZ)zoomCommit();
   const prev=curTab;if((await flushDraft())===false&&V.dirty&&V.src)toast('The recovery copy of '+V.src.name+' could not be written. Its changes are kept while Rasm is open: save them.',8000);snapTab(prev);
   const isNew=!t;if(isNew){t={k,f,name:f.name};TABS.push(t)}
   curTab=t;renderTabs();
-  const ok=await openDoc(t.f,pwd||(t.snap&&t.snap.pwd)||undefined,Object.assign({fromTab:1},t.snap?{rb:t.snap.rb,wp:t.snap.wp,tk:t.snap.tk,reuse:true}:{}));
-  if(ok){if(t.snap)restoreSnap(t);renderTabs();return true}
+  const ok=await openDoc(t.f,pwd||(t.snap&&t.snap.pwd)||undefined,Object.assign({fromTab:1,read},t.snap?{rb:t.snap.rb,wp:t.snap.wp,tk:t.snap.tk,reuse:true,snapshot:t.snap}:{}));
+  if(ok){renderTabs();return true}
   /* failed: no tab is left behind for a file that never opened (a tab that was already open
      keeps its unsaved changes), and the document that was showing comes back as it was */
   const err=V.lastOpenErr;
@@ -1970,8 +2243,13 @@ async function openTab1(f,pwd){
     return openTab1(nf)}
   return false}
 function closeDoc(){
-  Array.from(pages()).forEach(undraw);if(V.io)V.io.disconnect();
-  if(V.doc&&V.doc.destroy)V.doc.destroy();
+  window.RasmDesk?.clear();
+  clearTimeout(rpT);clearSide();
+  if(GZ){clearTimeout(GZ.t);GZ=null}
+  Array.from(pages()).forEach(undraw);if(V.io)V.io.disconnect();V.io=null;
+  for(const k of TABPIC.keys())releasePictures(k);
+  viewer._doc=viewer._key=null;
+  retireViewerWorker([disposeStandby(),disposePdf(V.doc)]);
   Object.assign(V,{pageOps:[],form:null,doc:null,src:null,ann:[],undo:[],redo:[],cal:{def:null,pages:{}},selId:null,sel:null,hits:[],hi:-1,cur:1,native:false,sizes:null,rotBytes:null,workPath:null,taken:false,ocr:null,dirty:false,reloadPending:null});
   V.cache.clear();pendingText.clear();$('#viewer').innerHTML='';document.body.classList.remove('has','home');$('#bLib').classList.remove('on');$('#title').textContent='Rasm';document.title='Rasm';$('#fc').textContent='';$('#findbar').hidden=true;showRecent();syncUnsaved()}
 /* R-03: closing a tab with unsaved changes asks Save / Don't save / Cancel.
@@ -1987,6 +2265,8 @@ async function closeTab(t,o){
     if(a==='discard')discard=true}
   if(discard&&!(await discardDraft(t)))return false; /* RC2-03: the tab stays open with its changes */
   const i=TABS.indexOf(t);if(i<0)return true;
+  if(standbyPdf&&standbyPdf.f===t.f)disposeStandby();
+  if(t===curTab)viewer._key=null;else if(t.snap)releasePictures(t.snap.picture);
   if(T)inv('pdf_forget',{key:t.k}).catch(()=>{});
   /* the engine's working copy after page edits (unsaved edits are kept in the markup store) */
   const wp=t===curTab?V.workPath:t.snap&&t.snap.wp;
@@ -2001,7 +2281,7 @@ $('#dtabs').addEventListener('auxclick',e=>{if(e.button===1){const d=e.target.cl
 document.addEventListener('keydown',e=>{
   if(!e.ctrlKey||e.altKey||!TABS.length)return;
   const k=e.key,inI=/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||'');
-  if(k.toLowerCase()==='w'&&!e.shiftKey&&!document.querySelector('dialog[open]')){e.preventDefault();if(curTab)closeTab(curTab)}
+  if((k.toLowerCase()==='w'||k==='F4')&&!e.shiftKey&&!document.querySelector('dialog[open]')){e.preventDefault();if(curTab)closeTab(curTab)}
   else if((k==='Tab'||k==='PageDown'||k==='PageUp')&&TABS.length>1&&!inI&&!document.querySelector('dialog[open]')){/* never behind an open dialog: its work belongs to this document */e.preventDefault();const back=k==='PageUp'||(k==='Tab'&&e.shiftKey),i=TABS.indexOf(curTab);openTab(TABS[(i+(back?-1:1)+TABS.length)%TABS.length].f)}
 });
 
@@ -2013,16 +2293,18 @@ async function ocrSave(){try{if(!V.ocr||!V.src)return;const db=await idb();db.tr
 async function ocrLoad(f){try{const db=await idb(),v=await new Promise(res=>{const q=db.transaction('ocr').objectStore('ocr').get(okey(f));q.onsuccess=()=>res(q.result);q.onerror=()=>res(null)});
   if(v&&V.src===f&&V.doc&&v.n===V.doc.numPages&&!V.ocr){V.ocr=v;V.cache.clear();pendingText.clear();paintAll()}}catch(e){}}
 function ocrPage(n){const o=V.ocr&&V.ocr.pages&&V.ocr.pages[n];return o&&!o.skip&&o.words&&o.words.length?o:null}
+// Arabic-Indic numerals, like Latin numerals, run left to right.
+const ocrArabic=t=>/[\u0620-\u063f\u0641-\u064a\u066e-\u06d3\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff]/.test(t);
 function ocrChars(o){
   const lines=new Map();for(const w of o.words){if(!lines.has(w.l))lines.set(w.l,[]);lines.get(w.l).push(w)}
   const out=[];
   for(const ws of lines.values()){
-    const na=ws.filter(w=>isAr(w.t)).length,rtl=na>0&&na>=ws.filter(w=>/[A-Za-z]/.test(w.t)).length;ws.sort((a,b)=>rtl?b.b[0]-a.b[0]:a.b[0]-b.b[0]);
+    const na=ws.filter(w=>ocrArabic(w.t)).length,rtl=na>0&&na>=ws.filter(w=>/[A-Za-z]/.test(w.t)).length;ws.sort((a,b)=>rtl?b.b[0]-a.b[0]:a.b[0]-b.b[0]);
     let ord=ws;
-    if(rtl){ord=[];let run=[];const fl=()=>{ord.push(...run.reverse());run=[]};for(const w of ws){if(isAr(w.t)){fl();ord.push(w)}else run.push(w)}fl()}
-    const num=t=>/^[\d٠-٩.,:\/\-]+$/.test(t);
+    if(rtl){ord=[];let run=[];const fl=()=>{ord.push(...run.reverse());run=[]};for(const w of ws){if(ocrArabic(w.t)){fl();ord.push(w)}else run.push(w)}fl()}
+    const num=t=>/^[\d٠-٩۰-۹.,:\/\-]+$/.test(t);
     ord.forEach((w,wi)=>{
-      const ch=[...w.t],cw=(w.b[2]-w.b[0])/ch.length,ar=isAr(w.t);
+      const ch=[...w.t],cw=(w.b[2]-w.b[0])/ch.length,ar=ocrArabic(w.t);
       ch.forEach((c,i)=>{const x0=ar?w.b[2]-(i+1)*cw:w.b[0]+i*cw;out.push([c,x0,w.b[1],x0+cw,w.b[3]])});
       const nx=ord[wi+1];if(!nx)return;
       const[L,R]=w.b[0]<=nx.b[0]?[w,nx]:[nx,w],gap=R.b[0]-L.b[2],h=Math.max(w.b[3]-w.b[1],1);
@@ -2033,20 +2315,113 @@ function ocrChars(o){
     const l=ord[ord.length-1];out.push(['\n',l.b[2],l.b[1],l.b[2],l.b[3]]);
   }
   return out}
-const nrm=s=>s.toLowerCase().replace(/[\u0623\u0625\u0622]/g,'\u0627').replace(/\u0649/g,'\u064A').replace(/\u0629/g,'\u0647');
+const nrm=s=>s.toLowerCase().replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه')
+  .replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15))
+  .replace(/[\u0640\u064b-\u065f\u0670\u200e\u200f]/g,'').replace(/[‐‑–]/g,'-');
 function ocrHits(q){
   const out=[],nq=nrm(q);if(!nq)return out;
-  for(const n of Object.keys(V.ocr&&V.ocr.pages||{})){const o=ocrPage(+n);if(!o)continue;
-    const ch=ocrChars(o),txt=nrm(ch.map(c=>c[0]).join(''));let i=txt.indexOf(nq);
-    while(i>=0){const seg=ch.slice(i,i+nq.length).filter(c=>c[3]>c[1]);
+  for(const n of Object.keys(V.ocr&&V.ocr.pages||{})){
+    const o=ocrPage(+n);if(!o)continue;
+    // Keep an offset map because removing vowels changes the string length.
+    const glyphs=[];let txt='';
+    for(const c of ocrChars(o)){
+      const part=nrm(c[0]);txt+=part;
+      for(let i=0;i<part.length;i++)glyphs.push(c);
+    }
+    let i=txt.indexOf(nq);
+    while(i>=0&&out.length<3000){
+      const seg=glyphs.slice(i,i+nq.length).filter(c=>c[3]>c[1]);
       if(seg.length)out.push([+n-1,Math.min(...seg.map(c=>c[1])),Math.min(...seg.map(c=>c[2])),Math.max(...seg.map(c=>c[3])),Math.max(...seg.map(c=>c[4]))]);
-      i=txt.indexOf(nq,i+nq.length)}}
+      i=txt.indexOf(nq,i+nq.length)
+    }
+    if(out.length>=3000)break;
+  }
   return out}
 function rotOcr(n,dir,w,h){const o=V.ocr&&V.ocr.pages&&V.ocr.pages[n];if(!o)return;
   const P=dir>0?(x,y)=>[y,w-x]:(x,y)=>[h-y,x];
   o.words.forEach(k=>{const a=P(k.b[0],k.b[1]),b=P(k.b[2],k.b[3]);k.b=[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]});V.cache.delete(n);ocrSave()}
 function loadScript(src){return new Promise((res,rej)=>{const e=document.createElement('script');e.src=src;e.onload=res;e.onerror=()=>rej(Error('The OCR files are missing from this build'));document.head.appendChild(e)})}
-let ocrW=null;
+// Images are separate OCR inputs. Never attach their words to an open PDF.
+let ocrImage=null;
+function clearOcrOutput(){
+  $('#ocrResult').hidden=true;$('#ocrText').value='';$('#ocrText').removeAttribute('data-name');
+}
+function showOcrOutput(got,name){
+  const text=Object.values(got).map(page=>ocrChars(page).map(c=>c[0]).join('').trim()).filter(Boolean).join('\n\n');
+  if(!text)return;
+  const el=$('#ocrText');el.value=text;el.dataset.name=name.replace(/\.[^.]+$/,'')+'-OCR.txt';
+  $('#ocrResult').hidden=false;
+  $('#tOptions').scrollTop=0;
+}
+function setOcrImage(file){
+  if(tJob)return;
+  ocrImage=file;clearOcrOutput();$('#tmsg').textContent='';renderTools();$('#tOptions').scrollTop=0;
+}
+$('#ocrPick').onclick=()=>{if(!tJob)$('#ocrFile').click()};
+$('#ocrFile').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)setOcrImage(file)};
+$('#ocrClear').onclick=()=>setOcrImage(null);
+$('#ocrCopy').onclick=async()=>{
+  const el=$('#ocrText');
+  if(!await copyText(el.value)){el.focus();el.select()}
+};
+$('#ocrSaveText').onclick=async()=>{
+  const el=$('#ocrText');
+  try{await save(new TextEncoder().encode('\uFEFF'+el.value),el.dataset.name,{ext:'txt',label:'Text',mime:'text/plain;charset=utf-8'})}
+  catch(e){if(errMsg(e)!=='Save cancelled')toast(errMsg(e),4000)}
+};
+function ocrInputs(){
+  const single=!!ocrImage;
+  $('#ocrClear').hidden=!single;
+  $('#ocrName').textContent=single?ocrImage.name:'';
+  $('#trange').hidden=single||!V.doc;
+  $('#tocrPdf').closest('label').hidden=single||!V.doc;
+  if(single||!V.doc)$('#tocrInfo').textContent=single?
+    (LANG==='ar'?'ستُقرأ الصورة على جهازك دون رفعها.':'This image will be read on your device.'):
+    (LANG==='ar'?'اختر صورة، أو افتح ملف PDF ممسوحاً ضوئياً.':'Choose an image or open a scanned PDF.');
+  $('#tgo').disabled=(!V.doc&&!single)||!!tJob;
+  for(const id of ['ocrPick','ocrClear','tlang','tocrPdf'])$('#'+id).disabled=!!tJob;
+}
+function ocrScale(w,h,desired){
+  return Math.min(desired,4096/Math.max(w,h),Math.sqrt(11000000/(w*h)));
+}
+async function drawOcrImage(c,file){
+  const bmp=await createImageBitmap(file);
+  try{
+    const scale=ocrScale(bmp.width,bmp.height,Math.max(1,Math.min(3,2200/Math.max(bmp.width,bmp.height))));
+    c.width=Math.max(1,Math.round(bmp.width*scale));c.height=Math.max(1,Math.round(bmp.height*scale));
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+    x.imageSmoothingQuality='high';x.drawImage(bmp,0,0,c.width,c.height);
+  }finally{bmp.close()}
+}
+// Only verify suspicious codes or implausibly wide numbers. English OCR on a
+// small crop avoids running a second full-page model on every bilingual page.
+function suspectCode(w){
+  const width=w.b[2]-w.b[0],height=w.b[3]-w.b[1];
+  return (/^\d+$/.test(w.t)&&height>0&&width>1.26*height*w.t.length)||
+    (isAr(w.t)&&/\d/.test(w.t)&&/[-/]/.test(w.t));
+}
+async function verifyCodes(canvas,words,getWorker,gone){
+  const targets=words.filter(suspectCode).slice(0,32);
+  if(!targets.length||gone())return;
+  const w=await getWorker(),cut=document.createElement('canvas');
+  try{
+    for(const item of targets){
+      if(gone())return;
+      const [x,y,x2,y2]=item.b,width=x2-x,height=y2-y;
+      if(width<=0||height<=0)continue;
+      cut.width=width+32;cut.height=height+32;
+      const ctx=cut.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,cut.width,cut.height);
+      ctx.drawImage(canvas,x,y,width,height,16,16,width,height);
+      const {data}=await w.recognize(cut);
+      const candidate=data.text.trim(),digits=item.t.replace(/\D/g,'');
+      if(data.confidence<80||!Number.isFinite(data.confidence))continue;
+      if(/^\d+$/.test(item.t)?(/^\d+$/.test(candidate)&&candidate.length>digits.length&&candidate.endsWith(digits)):
+        (/^[A-Za-z0-9]+[-/][A-Za-z0-9]+$/.test(candidate)&&/[A-Za-z]/.test(candidate)&&candidate.replace(/\D/g,'')===digits)){
+        item.t=candidate;item.c=Math.round(data.confidence)
+      }
+    }
+  }finally{cut.width=cut.height=0}
+}
 async function ocrWorker(lang){
   if(!window.Tesseract)await loadScript('ocr/tesseract.min.js');
   return Tesseract.createWorker(lang,1,{workerPath:'ocr/worker.min.js',corePath:'ocr',langPath:'ocr',workerBlobURL:false,logger:()=>{}})}
@@ -2059,29 +2434,39 @@ function ocrWords(d){
 /* job: the Tools run this belongs to (tJob). The run stops, and nothing it read is returned,
    as soon as the job is stopped (Tools closed) or another document is on screen (tab switch,
    reload): pageW/pageH and the engine's pages always belong to the document showing now. */
-async function ocrRun(pages,lang,note,job){
+async function ocrRun(pages,lang,note,job,image=null){
   job=job||{src:V.src,doc:V.doc,stop:false};const gone=()=>tStale(job);
   /* the engine draws the pages in the app; pdf.js (a copy of the whole file in the page) only on the web */
-  const nat=V.native,doc=nat?null:await hiDoc(),res={};if(gone())return res;
+  const nat=V.native,doc=nat||image?null:await hiDoc(),res={};if(gone())return res;
+  note(LANG==='ar'?'جارٍ تجهيز محرك القراءة…':'Preparing OCR…');
   const w=await ocrWorker(lang);
+  let verifier=null,verify=lang==='ara+eng';
+  const getVerifier=async()=>{
+    if(!verifier){verifier=await ocrWorker('eng');await verifier.setParameters({tessedit_pageseg_mode:'7'})}
+    return verifier
+  };
   try{
     for(let k=0;k<pages.length;k++){
       if(gone())break;const n=pages[k];note('Reading page '+(k+1)+' of '+pages.length+'…');
       const c=document.createElement('canvas');
       try{
-        if(nat){const W=pageW(n),H=pageH(n),sc=Math.max(1.2,Math.min(3,3600/Math.max(W,H)));
-          const bmp=await rawBitmap(await inv('pdf_render',{page:n-1,width:Math.min(4096,Math.round(W*sc)),prio:2,raw:true}));
+        if(image){await drawOcrImage(c,image);if(gone())break}
+        else if(nat){const W=pageW(n),H=pageH(n),sc=ocrScale(W,H,3);
+          const bmp=await rawBitmap(await inv('pdf_render',{page:n-1,width:Math.max(1,Math.floor(W*sc)),prio:2,raw:true}));
           if(gone()){bmp.close();break}
           c.width=bmp.width;c.height=bmp.height;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(bmp,0,0);bmp.close()}
         else{
-          const pg=await doc.getPage(n),v1=pg.getViewport({scale:1});let sc=Math.min(3,3600/Math.max(v1.width,v1.height));sc=Math.max(sc,1.2);
+          const pg=await doc.getPage(n),v1=pg.getViewport({scale:1});const sc=ocrScale(v1.width,v1.height,3);
           const vp=pg.getViewport({scale:sc});c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);
           const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);await pg.render({canvasContext:x,viewport:vp}).promise;if(gone())break}
         const r=await w.recognize(c,{},{blocks:true,text:true});if(gone())break;
-        const words=ocrWords(r.data),kx=pageW(n)/c.width,ky=pageH(n)/c.height,H=pageH(n);
+        const words=ocrWords(r.data);
+        if(verify)try{await verifyCodes(c,words,getVerifier,gone)}catch(_){verify=false}
+        if(gone())break;
+        const H=image?c.height:pageH(n),kx=image?1:pageW(n)/c.width,ky=H/c.height;
         res[n]={words:words.map(q=>({t:q.t,c:q.c,l:q.l,b:[q.b[0]*kx,H-q.b[3]*ky,q.b[2]*kx,H-q.b[1]*ky]}))}
       }finally{c.width=c.height=0}}
-  }finally{try{await w.terminate()}catch(e){}}
+  }finally{try{await w.terminate()}catch(e){}if(verifier)try{await verifier.terminate()}catch(e){}}
   return gone()?{}:res}
 
 /* ---------- view: night mode, full screen, hand-drag, page keys ---------- */
@@ -2090,7 +2475,7 @@ function toggleDark(on){const d=on===undefined?!document.body.classList.contains
 try{if(localStorage.pl_dark)toggleDark(true)}catch(e){}
 /* The phone app: full screen hides Android's status and navigation bars and Rasm's own bars;
    the ✕ in the corner or the back button brings them back. */
-const PHONE=!!(T&&TOUCH&&!T.updater);
+const PHONE=!!(!STORE_BUILD&&T&&TOUCH&&!T.updater);
 async function setFull(on){
   if(PHONE){await inv('phone_immersive',{on}).catch(()=>{});FS=on;document.body.classList.toggle('fs',on);setTimeout(relayout,250);return}
   try{if(T&&T.window&&T.window.getCurrentWindow)await T.window.getCurrentWindow().setFullscreen(on);else if(on)await document.documentElement.requestFullscreen();else if(document.fullscreenElement)await document.exitFullscreen()}
@@ -2113,6 +2498,7 @@ document.addEventListener('mousemove',e=>{if(FS)document.body.classList.toggle('
     else if(e.key==='PageUp'){e.preventDefault();if(V.view==='single'&&v.scrollTop<=1&&V.cur>1){goTo(V.cur-1);v.scrollTop=v.scrollHeight}else v.scrollBy({top:-v.clientHeight*.9})}
     else if(e.key==='ArrowDown'&&V.selId==null){e.preventDefault();v.scrollBy({top:80})}
     else if(e.key==='ArrowUp'&&V.selId==null){e.preventDefault();v.scrollBy({top:-80})}
+    else if((e.key==='ArrowRight'||e.key==='ArrowLeft')&&V.selId==null&&!e.shiftKey&&v.scrollWidth<=v.clientWidth+2){e.preventDefault();goTo(Math.min(V.doc.numPages,Math.max(1,V.cur+(e.key==='ArrowRight'?1:-1))))}
   });
   document.addEventListener('keyup',e=>{if(e.code==='Space'){space=false;B.classList.remove('pan')}});
   window.addEventListener('blur',()=>{space=false;B.classList.remove('pan')});
@@ -2139,7 +2525,7 @@ const DOC_CHANGED='The open document changed while the tool was running, so noth
 const tStale=j=>!!j&&(!!j.stop||j.src!==V.src||j.doc!==V.doc);
 /* before reading the open document for a run: it must still be the one the run started on */
 function tCheck(){const j=tJob;if(j&&(j.src!==V.src||j.doc!==V.doc))throw Error(DOC_CHANGED)}
-function tJobStart(){tJob={id:++tJobN,tt,src:V.src,doc:V.doc,stop:false};tBusyUi();return tJob}
+function tJobStart(){tJob={id:++tJobN,tt,src:V.src,doc:V.doc,stop:false};tBusyUi();if(tt==='ocr')ocrInputs();return tJob}
 function tJobEnd(j){if(!j||tJob!==j)return;tJob=null;renderTools();$('#tools').dispatchEvent(new Event('tjobend'))}
 function tBusyUi(){const b=!!tJob;$('#tools').classList.toggle('busy',b);$('#tools').setAttribute('aria-busy',b?'true':'false');
   document.querySelectorAll('#tools .tt [data-t]').forEach(x=>{if(x.dataset.t!=='scan')x.disabled=b});
@@ -2155,7 +2541,8 @@ function tResume(){
   if(!d)tfiles.splice(i,1);
   else if(tfiles[i]._src!==V.src)tfiles[i]=d;
   else{tfiles[i].name=d.name;tfiles[i].size=d.size}}
-function showTools(t){if(t&&!tJob)setTab(t);else tResume();renderTools();if(!$('#tools').open)$('#tools').showModal()}
+function showTools(t){if(t&&!tJob)setTab(t);else tResume();renderTools();if(!$('#tools').open)$('#tools').showModal();
+  const current=$('#tools .tt .on');if(current)current.scrollIntoView({block:'nearest',inline:'nearest'})}
 /* Tools work on the PDF that is open unless you pick another one (Merge adds files after it). */
 const ONEFILE=['compress','split','rotate','delete','toimg','mark'];
 function docEntry(){return V.doc&&V.src&&(ONEFILE.includes(tt)||tt==='merge')?[{name:V.src.name,size:V.src.size,cur:true,_src:V.src}]:[]}
@@ -2187,7 +2574,7 @@ function splitInfo(){
   catch(e){box.textContent=m==='range'?n+' pages in this document':''}}
 $('#tsplit').onchange=()=>{if($('#tsplit').value==='parts'||$('#tsplit').value==='every'){$('#tsn').value='';setTimeout(()=>$('#tsn').focus(),0)}splitInfo()};
 $('#tsn').oninput=splitInfo;$('#trange').addEventListener('input',()=>{if(tt==='split')splitInfo()});
-function setTab(t){if(tJob)return;tt=t;tfiles=docEntry();document.querySelectorAll('#tools .tt button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));$('#tmsg').textContent='';renderTools()}
+function setTab(t){if(tJob)return;$('#tOptions').scrollTop=0;clearOcrOutput();ocrImage=null;tt=t;tfiles=docEntry();document.querySelectorAll('#tools .tt button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));$('#tmsg').textContent='';renderTools()}
 function renderTools(){
   if(TD[tt]){$('#tHead').textContent=TD[tt][0];$('#tDesc').textContent=TD[tt][1]}
   $('#tlist').innerHTML=tfiles.map((f,i)=>'<li'+(f.cur?' class="cur"':'')+'><span>'+esc(f.name)+'</span><small>'+(f.cur?'<span>Open document</span>'+(V.doc?' · <bdi>'+V.doc.numPages+'</bdi> <span>'+(V.doc.numPages===1?'page':'pages')+'</span>':''):f.size?kb(f.size):'')+'</small>'+(tt==='merge'||tt==='images'?'<button data-u="'+i+'">↑</button>':'')+'<button data-x="'+i+'">✕</button></li>').join('');
@@ -2197,6 +2584,7 @@ function renderTools(){
   $('#tgo').textContent={compress:'Compress',merge:'Merge',split:'Extract pages',rotate:'Rotate pages',delete:'Delete pages',images:'Create PDF',toimg:'Save as pictures (ZIP)',mark:'Add to PDF',ocr:'Read text (OCR)'}[tt];$('#tgo').disabled=tt==='ocr'?!V.doc:!tfiles.length;
   $('#tdrop').classList.toggle('slim',tfiles.some(f=>f.cur));
   if(tt==='split')splitInfo();
+  if(tt==='ocr')ocrInputs();
   tBusyUi();
 }
 const isImg=n=>/\.(jpe?g|png|webp|bmp|gif)$/i.test(n);
@@ -2224,7 +2612,7 @@ $('#bSet').onclick=e=>{const b=e.currentTarget;if(!$('#pop').hidden){hidePop();r
   const p=$('#pop'),r=b.getBoundingClientRect();p.style.left=Math.max(6,Math.min(r.right-p.offsetWidth,innerWidth-p.offsetWidth-6))+'px'};
 $('#pop').addEventListener('click',e=>{const b=e.target.closest('[data-set]');if(!b)return;hidePop();if(b.dataset.set==='lic'){licUI();$('#dLic').showModal()}else $('#dHelp').showModal()});
 /* closing Tools stops a Text from scan run (that run only); other runs finish and show their result */
-$('#tools').addEventListener('close',()=>{if(tJob&&tJob.tt==='ocr')tJob.stop=true});
+$('#tools').addEventListener('close',()=>{if(tJob&&tJob.tt==='ocr')tJob.stop=true;clearOcrOutput();ocrImage=null});
 const srcBytes=async f=>f._path?new Uint8Array(await inv('read_file',{path:f._path})):new Uint8Array(await f.arrayBuffer());
 /* The working copy on screen: changed bytes (pdf-lib edits), the copy the engine made after page
    edits, or the file itself. */
@@ -2268,7 +2656,7 @@ async function rotatePage(dir){
     else{doc=await pj().getDocument({data:out.slice()}).promise;const vp=(await doc.getPage(1)).getViewport({scale:1});b={width:vp.width,height:vp.height}}
     rotAnns(n,dir,w,h);rotOcr(n,dir,w,h);V.undo=[];V.redo=[];V.selId=null;
     const rm=rotMap(V.src);rm[n]=(((rm[n]||0)+dir)%360+360)%360;if(!rm[n])delete rm[n];setRotMap(V.src,rm);
-    if(V.doc&&V.doc.destroy)V.doc.destroy();
+    disposePdf(V.doc);
     Object.assign(V,{doc,sizes,base:b,rotBytes:out,sel:null,hits:[],hi:-1});V.cache.clear();pendingText.clear();
     fitScale();build();goTo(n);buildSide();V.dirty=true;persist();updateSave();updateHistoryUi();
     toast('Page '+n+' rotated · Save copy to keep it in a PDF',3500);
@@ -2380,7 +2768,7 @@ $('#tgo').onclick=async()=>{
             const jb=await new Promise(r=>c.toBlob(r,'image/jpeg',.88)),img=await out.embedJpg(new Uint8Array(await jb.arrayBuffer())),page=out.addPage([v1.width,v1.height]);
             page.drawImage(img,{x:0,y:0,width:v1.width,height:v1.height});c.width=c.height=0;
           }
-          if(doc.destroy)doc.destroy();rebuilt.push(f.name);
+          disposePdf(doc);rebuilt.push(f.name);
         }
       }
       await save(await out.save({useObjectStreams:true}),'merged.pdf');
@@ -2419,6 +2807,16 @@ $('#tgo').onclick=async()=>{
       idx.forEach(i=>{const pg=d.getPage(i);pg.setRotation(degrees(((pg.getRotation().angle+ang)%360+360)%360))});
       await save(await d.save({useObjectStreams:true}),f.name.replace(/\.pdf$/i,'')+'-rotated.pdf');doneMsg('<b>Done.</b> '+idx.length+(idx.length===1?' page':' pages')+' rotated.');
     }else if(tt==='ocr'){
+      clearOcrOutput();
+      const empty=LANG==='ar'?'لم يُكتشف نص واضح. جرّب تحديد اللغة أو استخدم صورة أوضح.':'No readable text found. Try a specific language or a clearer image.';
+      if(ocrImage){
+        const image=ocrImage,job=tJob||{src:V.src,doc:V.doc,stop:false};
+        const got=await ocrRun([1],$('#tlang').value,t=>{if(!tStale(job))msg.textContent=t},job,image);
+        if(job.stop){msg.textContent='Stopped.';return}
+        if(tStale(job))throw Error(DOC_CHANGED);
+        if(!got[1].words.length){msg.textContent=empty;return}
+        showOcrOutput(got,image.name);msg.textContent=LANG==='ar'?'تمت قراءة الصورة.':'Image processed.';useOne();return
+      }
       if(!V.doc)throw Error('Open a PDF first');
       const job=tJob||{src:V.src,doc:V.doc,stop:false},total=V.doc.numPages,lang=$('#tlang').value;let list,skipped=0;
       if($('#trange').value.trim())list=parseRanges($('#trange').value,total).map(i=>i+1);
@@ -2429,7 +2827,9 @@ $('#tgo').onclick=async()=>{
       if(job.stop){msg.textContent='Stopped.';return}
       if(tStale(job))throw Error(DOC_CHANGED);
       V.ocr=V.ocr||{n:total,pages:{}};V.ocr.n=total;let words=0;
-      for(const n of Object.keys(got)){V.ocr.pages[n]=got[n];words+=got[n].words.length;V.cache.delete(+n)}
+      for(const n of Object.keys(got)){if(!got[n].words.length)continue;V.ocr.pages[n]=got[n];words+=got[n].words.length;V.cache.delete(+n)}
+      if(!words){msg.textContent=empty;return}
+      showOcrOutput(got,V.src.name);
       ocrSave();paintAll();
       let extra='';
       if($('#tocrPdf').checked){
@@ -2463,7 +2863,7 @@ $('#tgo').onclick=async()=>{
         const bl=await new Promise(r=>c.toBlob(r,png?'image/png':'image/jpeg',.9));
         files.push({name:bn+'-'+String(idx[k]+1).padStart(3,'0')+(png?'.png':'.jpg'),data:new Uint8Array(await bl.arrayBuffer())});c.width=c.height=0;
       }
-      if(!eng&&doc.destroy)doc.destroy();
+      if(!eng)disposePdf(doc);
       await save(makeZip(files),bn+'-images.zip',{ext:'zip',label:'ZIP archive',mime:'application/zip'});doneMsg('<b>Done.</b> '+files.length+(files.length===1?' picture':' pictures')+' saved in a ZIP file.');
     }else if(tt==='mark'){
       const f=tfiles[0],d=await PDFDocument.load(await tbytes(f),{ignoreEncryption:true}),num=$('#mkNum').checked,wm=$('#mkWm').value.trim();
@@ -2599,13 +2999,14 @@ const AR={
 'JPG · standard (150 dpi)':'JPG · عادي (150 نقطة/بوصة)','JPG · high quality (220 dpi)':'JPG · جودة عالية (220 نقطة/بوصة)','PNG · lossless (150 dpi)':'PNG · بدون فقد (150 نقطة/بوصة)',
 'Page numbers':'أرقام الصفحات','Bottom centre':'أسفل الوسط','Bottom right':'أسفل اليمين','Bottom left':'أسفل اليسار','Top right':'أعلى اليمين','Page 1 of 10':'صفحة 1 من 10','Watermark: light grey':'العلامة: رمادي فاتح','Watermark: red':'العلامة: أحمر','Watermark text (optional), e.g. DRAFT':'نص العلامة المائية (اختياري)، مثل DRAFT',
 'English + Arabic (recommended)':'إنجليزي + عربي (موصى به)','Arabic + English (recommended)':'عربي + إنجليزي (موصى به)','Select all text on this page':'تحديد كل نص هذه الصفحة','Copy all text on this page':'نسخ كل نص هذه الصفحة','Could not copy the text':'تعذّر نسخ النص','This page has no text. Use Tools, Text from scan, to read it.':'لا نص في هذه الصفحة. استخدم «الأدوات» ثم «نص من مسح ضوئي» لقراءته.','English only':'الإنجليزية فقط','Arabic only':'العربية فقط','Also save a searchable PDF copy':'احفظ أيضاً نسخة PDF قابلة للبحث','English letters and numbers only. Arabic stays searchable inside Rasm.':'الحروف الإنجليزية والأرقام فقط. يبقى النص العربي قابلاً للبحث داخل Rasm.',
+'Choose image':'اختيار صورة','Remove image':'إزالة الصورة','Copy text result':'نسخ النص','Save TXT':'حفظ TXT','Recognized text':'النص المستخرج',
 'Read text (OCR)':'قراءة النص (OCR)','Add to PDF':'إضافة إلى الملف','Save as pictures (ZIP)':'حفظ كصور (ZIP)','Create PDF':'إنشاء PDF','Delete pages':'حذف الصفحات','Extract pages':'استخراج الصفحات','Rotate pages':'تدوير الصفحات',
 'Pages to delete, e.g. 2, 4-6':'الصفحات المراد حذفها، مثل 2, 4-6','Pages to extract, e.g. 1-3, 5, 8-10':'الصفحات المراد استخراجها، مثل 1-3, 5, 8-10','Pages to mark (empty = all pages), e.g. 1-3, 5':'الصفحات المراد وسمها (فارغ = كل الصفحات)، مثل 1-3, 5','Pages to read (empty = every page without text), e.g. 1-3, 5':'الصفحات المراد قراءتها (فارغ = كل صفحة بلا نص)، مثل 1-3, 5','Pages to rotate (empty = all pages), e.g. 1-3, 5':'الصفحات المراد تدويرها (فارغ = الكل)، مثل 1-3, 5','Pages to save (empty = all pages), e.g. 1-3, 5':'الصفحات المراد حفظها (فارغ = الكل)، مثل 1-3, 5',
 'Rotate left 90°':'تدوير 90° لليسار','Rotate right 90°':'تدوير 90° لليمين','Rotate 180°':'تدوير 180°',
 'Open a PDF first':'افتح ملف PDF أولاً','Open a PDF first, then come back here.':'افتح ملف PDF أولاً ثم عُد إلى هنا.','Working…':'جارٍ العمل…','Done.':'تم.','Open file':'فتح الملف','Cancel':'إلغاء','Got it':'حسناً','Clear':'مسح','Activate':'تفعيل','Unlock':'فتح القفل','Upload image':'رفع صورة','Use signature':'استخدام التوقيع','Draw':'رسم','Type':'كتابة','Script':'خط يدوي',
 'Add at least 2 files':'أضف ملفين على الأقل','Enter page numbers':'أدخل أرقام الصفحات','You cannot delete every page':'لا يمكن حذف كل الصفحات','Building the searchable PDF…':'جارٍ إنشاء ملف PDF قابل للبحث…','Tick page numbers, type a watermark, or both':'فعّل أرقام الصفحات أو اكتب علامة مائية أو كليهما','The watermark can only use English letters, numbers and common symbols':'العلامة المائية تدعم الأحرف الإنجليزية والأرقام والرموز الشائعة فقط','Password-protected PDFs cannot be rotated here':'لا يمكن تدوير ملفات PDF المحمية بكلمة مرور هنا','The OCR files are missing from this build':'ملفات التعرف على النص (OCR) غير موجودة في هذا الإصدار','Stopped.':'تم الإيقاف.',
 // dialogs
-'Keyboard shortcuts':'اختصارات لوحة المفاتيح','This list':'هذه القائمة','Zoom in / out':'تكبير / تصغير','Undo / redo':'تراجع / إعادة','Move the page':'تحريك الصفحة','Go to page':'الانتقال إلى صفحة','First / last page':'الصفحة الأولى / الأخيرة','Page up / down':'الصفحة السابقة / التالية','Next tab':'التبويب التالي','Close tab':'إغلاق التبويب','Space':'مسافة','+drag':'+سحب','Home':'Home','End':'End',
+'Keyboard shortcuts':'اختصارات لوحة المفاتيح','This list':'هذه القائمة','Zoom in / out':'تكبير / تصغير','Undo / redo':'تراجع / إعادة','Move the page':'تحريك الصفحة','Go to page':'الانتقال إلى صفحة','First / last page':'الصفحة الأولى / الأخيرة','Page up / down':'الصفحة السابقة / التالية','Next tab':'التبويب التالي','Close tab':'إغلاق التبويب','Rotate page right / left':'تدوير الصفحة يمينًا / يسارًا','Actual size / fit page':'الحجم الفعلي / ملاءمة الصفحة','Previous / next page':'الصفحة السابقة / التالية','Search all open documents':'البحث في جميع المستندات المفتوحة','Space':'مسافة','+drag':'+سحب','Home':'Home','End':'End',
 'Password required':'كلمة المرور مطلوبة','This PDF is encrypted. Enter the password to open it.':'هذا الملف مشفّر. أدخل كلمة المرور لفتحه.','Password':'كلمة المرور','Incorrect password':'كلمة المرور غير صحيحة',
 'Signature':'التوقيع','Type your name':'اكتب اسمك','Draw or type your signature first':'ارسم توقيعك أو اكتبه أولاً','Saved signatures':'التواقيع المحفوظة','My stamps':'أختامي','Name or company on stamps':'الاسم أو الشركة على الأختام',
 'Enter the real length of the line you just drew (a dimension you know on the drawing).':'أدخل الطول الحقيقي للخط الذي رسمته للتو (بُعد معروف في المخطط).','Use this scale for all pages':'استخدام هذا المقياس لكل الصفحات','Set the scale first: draw along a known length':'اضبط المقياس أولاً: ارسم خطاً على طول معروف','Scale not set':'لم يُضبط المقياس','Scale not set yet. Use "Set scale" first.':'لم يُضبط المقياس بعد. استخدم «ضبط المقياس» أولاً.','Scale set. Click two points to measure a length.':'تم ضبط المقياس. انقر نقطتين لقياس طول.','Enter the real length as a number':'أدخل الطول الحقيقي كرقم','Scale is set for this page.':'تم ضبط المقياس لهذه الصفحة.','Count totals:':'إجمالي العدّ:','cm':'سم','mm':'مم','in':'بوصة','ft':'قدم',

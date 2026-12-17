@@ -93,6 +93,7 @@ if(!P.API){
  $$('.pay').forEach(e=>e.hidden=true);
  $$('.note[data-t="p_note"]').forEach(e=>e.dataset.t='p_soon_note');
 }
+const storeBuyer=new URLSearchParams(location.search).get('channel')==='store';
 const dlg=P.API?$('#buyDlg'):null;
 let PLAN='';
 // A generic #buy link never implies an order or a default plan.
@@ -124,6 +125,7 @@ $$('[data-buy]').forEach(b=>b.onclick=e=>{
  PLAN=plan;$('#bErr').textContent='';
  const o=$('#bOrgRow');if(o)o.hidden=PLAN!=='business';
  const mp=dlg.querySelector('[data-t="m_p"]');if(mp)mp.textContent=T[L][PLAN==='updates'?'m_upd':'m_p'];
+ if(storeBuyer)$('#bGo').textContent=L==='ar'?'مراجعة الشراء عبر Paddle':'Review purchase with Paddle';
  orderSummary();dlg.showModal();$('#bEmail').focus();
 });
 if(location.hash==='#buy')requestAnimationFrame(choosePlan);
@@ -137,6 +139,12 @@ if(go)go.onclick=async()=>{
  try{
   const dev=(()=>{try{return localStorage.getItem('pl_dev')||''}catch(e){return''}})(),v2=P.PROVIDER==='paddle',seats=Number((seatField||{}).value||0);
   if(v2&&PLAN==='business'&&!(Number.isInteger(seats)&&seats>=1&&seats<=500)){err.textContent=T[L].e_seats;go.disabled=false;return}
+  if(storeBuyer){
+   if(!v2){err.textContent=L==='ar'?'الدفع عبر Paddle غير متاح.':'Paddle checkout unavailable.';go.disabled=false;return}
+   orderSummary();
+   const msg=L==='ar'?'تأكيد الشراء عبر Paddle؟ راجع المبلغ النهائي وشروط التجديد قبل الدفع في صفحة Paddle.':'Confirm purchase via Paddle? Review the final total and any renewal terms on Paddle before paying.';
+   if(!window.confirm($('#bSummary').textContent+'\n\n'+msg)){err.textContent='';go.disabled=false;return}
+  }
   const r=await fetch(P.API+(v2?'/api/v2/checkout':'/api/checkout'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(v2?{email:em,lang:L,plan:PLAN,device:dev,org:PLAN==='business'?(($('#bOrg')||{}).value||'').trim():undefined,seats:PLAN==='business'?seats:undefined}:{email:em,lang:L,plan:PLAN,device:dev})});
   const j=await r.json();if(r.status===400&&j&&/one-time/.test(j.error||'')){err.textContent=T[L].e_upd;go.disabled=false;return}
   if(!r.ok||!j.url||!j.id)throw 0;

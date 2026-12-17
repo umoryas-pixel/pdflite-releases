@@ -78,16 +78,16 @@ function wsSplit(main, label, open) {
   sh.before(wsBtn('polygon', 'polygon', 'Polygon', 'Polygon: click corners, click the first point, double-click or Enter to close'));
   sh.title = 'Shapes: line, arrow, rectangle, ellipse';
   /* More: Redact and Sign, by name */
-  const more = document.createElement('button'); more.id = 'bMore'; more.type = 'button'; more.title = 'More tools: Redact, Sign, Lock';
+  const more = document.createElement('button'); more.id = 'bMore'; more.type = 'button'; more.title = 'More tools: Redact and sign';
   more.setAttribute('aria-haspopup', 'menu');
   more.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg><span class="lb">More</span>';
   const red = mk.querySelector('[data-tool="redact"]'), sign = $('#bSign'), lock = $('#bLock');
   for (const b of [red, sign, lock]) if (b) b.classList.add('wsHidden');
   more.onclick = e => {
     if (!$('#pop').hidden && $('#pop')._from === more) { hidePop(); return; }
-    showPop(more, '<div role="menu"><button data-ws="redact" role="menuitem">' + icon(RASM_ICONS.redact) + wsT('Redact') + ' <small>' + wsT('draw boxes, then Apply to remove for good') + '</small></button>' +
-      '<button data-ws="sign" role="menuitem">' + icon(IC.sign || RASM_ICONS['edit-text']) + wsT('Sign') + ' <small>' + wsT('draw, type or pick your signature') + '</small></button>' +
-      ($('#bLock') ? '<button data-ws="lock" role="menuitem">' + icon(RASM_ICONS.protect) + wsT('Lock') + ' <small>' + wsT('put the signature into the page and seal the document') + '</small></button>' : '') + '</div>');
+    showPop(more, '<div role="menu">' + (window.RasmDesk ? '<button data-desk="home" role="menuitem">Quick actions <small>Ctrl+K</small></button>' : '') + '<button data-ws="redact" role="menuitem">' + icon(RASM_ICONS.redact) + wsT('Redact') + ' <small>' + wsT('draw boxes, then Apply to remove for good') + '</small></button>' +
+      '<button data-ws="sign" role="menuitem">' + icon(IC.sign || RASM_ICONS['edit-text']) + wsT('Visual signature') + ' <small>' + wsT('draw, type or add an image only') + '</small></button>' +
+      ($('#bLock') ? '<button data-ws="lock" role="menuitem">' + icon(RASM_ICONS.protect) + wsT('Digital signature with certificate') + ' <small>' + wsT('sign a copy and detect later changes') + '</small></button>' : '') + '</div>');
     $('#pop')._from = more;
   };
   /* rebuild the order in groups (the elements move; their handlers stay) */
@@ -297,7 +297,7 @@ if (WS.on) {
     'Pan: drag to move around the page (also Space + drag or the middle mouse button)': 'تحريك: اسحب للتنقل في الصفحة (وكذلك المسافة مع السحب أو زر الفأرة الأوسط)',
     'Polyline: click points, double-click or Enter to finish': 'خط متعدد: انقر النقاط، ثم انقر نقرًا مزدوجًا أو اضغط Enter للإنهاء',
     'Polygon: click corners, click the first point, double-click or Enter to close': 'مضلع: انقر الزوايا، ثم انقر النقطة الأولى أو انقر نقرًا مزدوجًا أو اضغط Enter للإغلاق',
-    'More tools: Redact, Sign, Lock': 'أدوات أخرى: التنقيح والتوقيع والقفل', 'Lock': 'قفل', 'put the signature into the page and seal the document': 'ثبّت التوقيع في الصفحة واختم المستند', 'draw boxes, then Apply to remove for good': 'ارسم مربعات ثم اضغط «تطبيق» للإزالة النهائية', 'draw, type or pick your signature': 'ارسم توقيعك أو اكتبه أو اختره',
+    'More tools: Redact and sign': 'أدوات أخرى للتنقيح والتوقيع', 'Digital signature with certificate': 'توقيع رقمي بشهادة', 'Visual signature': 'توقيع مرئي', 'sign a copy and detect later changes': 'وقّع نسخة تكشف أي تعديل لاحق', 'draw boxes, then Apply to remove for good': 'ارسم مربعات ثم اضغط «تطبيق» للإزالة النهائية', 'draw, type or add an image only': 'رسم أو كتابة أو صورة فقط',
     'Highlight (H). The arrow beside it chooses Underline (U) or Strikethrough (S)': 'تظليل (H). السهم بجانبه يختار التسطير (U) أو الشطب (S)',
     'Highlight options': 'خيارات التظليل', 'Measure options': 'خيارات القياس', 'Stamp options': 'خيارات الختم',
     'Measure length (the arrow beside it: area, count, set scale)': 'قياس الطول (السهم بجانبه: المساحة، العد، ضبط المقياس)',

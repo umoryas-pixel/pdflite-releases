@@ -41,6 +41,22 @@ async function pageOpApply(pdf, op) {
       return plan;
     }
     case 'raster': return; // redaction: already in the bytes, cannot be replayed
+    case 'replace': {
+      const source = await PDFDocument.load(op.bytes);
+      const old = pdf.getPage(op.n - 1), next = source.getPage(0);
+      const a = pageGeom(old), b = pageGeom(next);
+      if (source.getPageCount() !== 1 || Math.abs(a.dw - b.dw) > .1 || Math.abs(a.dh - b.dh) > .1 ||
+          a.r !== b.r || old.node.has(PDFName.of('UserUnit')) || next.node.has(PDFName.of('UserUnit')))
+        throw Error(LANG === 'ar' ? 'يجب تطابق الأبعاد والدوران' : 'Page dimensions and rotation must match');
+      if (old.node.Annots()?.size() || pdf.catalog.has(PDFName.of('StructTreeRoot')))
+        throw Error(LANG === 'ar' ? 'توجد روابط أو حقول أو بنية مرتبطة بالصفحة' : 'Page has linked structure, widgets or annotations');
+      const [replacement] = await pdf.copyPages(source, [0]);
+      pdf.insertPage(op.n - 1, replacement);
+      pdf.removePage(op.n);
+      replaceRefs(pdf, new Map([[old.ref, replacement.ref]]));
+      dropUnreachable(pdf);
+      return;
+    }
     case 'ins': {
       let bytes = op.bytes;
       if (!bytes && op.path && T) bytes = new Uint8Array(await inv('read_file', { path: op.path }));
@@ -148,6 +164,11 @@ function pageOpMap(op, n, total) {
 }
 
 function remapAfter(op, total, plan) {
+  if (op.k === 'replace') {
+    if (V.ocr?.pages) { delete V.ocr.pages[op.n]; ocrSave(); }
+    if (V.cal?.pages) delete V.cal.pages[op.n];
+    paintAnnAll(); return;
+  }
   if (op.k === 'crop') { if (plan) cropRemap(plan); return; }
   const m = n => pageOpMap(op, n, total);
   V.ann = V.ann.filter(a => m(a.p)).map(a => ({ ...a, p: m(a.p) }));
@@ -160,7 +181,7 @@ async function reopenBytes(out, keepPage) {
   let sizes = null, doc, b;
   if (V.native) { sizes = await inv('pdf_open_bytes', out, { headers: { key: encodeURIComponent(tkey(V.src)) } }); doc = { numPages: sizes.length, native: true }; b = { width: sizes[0][0], height: sizes[0][1] }; }
   else { doc = await pj().getDocument({ data: out.slice() }).promise; const vp = (await doc.getPage(1)).getViewport({ scale: 1 }); b = { width: vp.width, height: vp.height }; }
-  if (V.doc && V.doc.destroy) V.doc.destroy();
+  disposePdf(V.doc);
   if (V.workPath) inv('drop_made', { path: V.workPath }).catch(() => {});
   Object.assign(V, { doc, sizes, base: b, rotBytes: out, workPath: null, taken: false, sel: null, hits: [], hi: -1, selId: null, undo: [], redo: [] });
   V.cache.clear();
@@ -262,6 +283,9 @@ async function pageEdit(op, label) {
     catch (e) { how = 0; }
     if (!how) {
       const base = await workBytes(), pdf = await PDFDocument.load(base, { ignoreEncryption: true });
+      if ((op.k === 'replace' || op.k === 'ins' && op.bytes) && window.RasmDesk?.signed?.(pdf)) {
+        toast(LANG === 'ar' ? 'هذا مستند موقّع' : 'This document is signed', 3000); return;
+      }
       if (pdf.isEncrypted) { toast('Password-protected PDFs cannot be changed here', 3500); return; }
       /* BUG-02: a crop that changes no page is refused before anything is committed */
       if (op.k === 'crop') { plan = cropPlan(pdf, op); if (!plan.applied.size) { toast('Nothing was cropped: the box is outside the page', 4000); if (V.doc) paintAnnAll(); return; } }
@@ -310,10 +334,12 @@ function pageMenu(n, anchor) {
     '<button data-po="rl">Rotate left</button><button data-po="rr">Rotate right</button>' +
     (n > 1 ? '<button data-po="up">Move up</button>' : '') + (n < N ? '<button data-po="dn">Move down</button>' : '') +
     '<button data-po="blank">Insert blank page after</button><button data-po="ins">Insert pages from a PDF after…</button>' +
+    (window.RasmDesk?.pageMenu?.() || '') +
     (N > 1 ? '<button data-po="del" class="danger">Delete page</button>' : '') + '</div>');
   $('#pop').dataset.page = n;
 }
 function pageMenuAct(act, n) {
+  if (act.startsWith('rd-')) return window.RasmDesk?.pageAction(act.slice(3), n);
   const [w, h] = [pageW(n), pageH(n)];
   if (act === 'rl' || act === 'rr') return pageEdit({ k: 'rot', n, deg: act === 'rl' ? -90 : 90 }, 'Page ' + n + ' rotated');
   if (act === 'up') return pageEdit({ k: 'move', from: n, to: n - 1 }, 'Page moved');
@@ -346,6 +372,10 @@ function pageMenuAct(act, n) {
   const end = (e, drop) => {
     if (!drag) return; const d = drag; drag = null; clear(); d.t.classList.remove('drag'); if (!d.on) return;
     dragged = true; setTimeout(() => { dragged = false; }, 0);
+    const dest = drop && document.elementFromPoint(e.clientX, e.clientY)?.closest('#dtabs .dt');
+    if (dest && TABS[+dest.dataset.i] && TABS[+dest.dataset.i] !== curTab && window.RasmDesk?.transfer) {
+      window.RasmDesk.transfer(d.n, TABS[+dest.dataset.i]); return;
+    }
     const g = drop && target(e.clientX, e.clientY); if (!g) return;
     const n = +g.t.dataset.n; let to = g.after ? n + 1 : n; if (to > d.n) to--;
     if (to !== d.n) pageEdit({ k: 'move', from: d.n, to }, 'Page moved');

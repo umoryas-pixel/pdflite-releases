@@ -17,7 +17,7 @@ const tdestPref = () => { try { return localStorage.getItem('rasm_tdest') === 's
   const go = $('#tgo'); if (!go) return;
   const box = document.createElement('div'); box.id = 'tdest'; box.hidden = true; box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', 'Where to save');
   box.innerHTML = '<label><input type="radio" name="tdest" value="self"> <span>Save into this file</span></label><label><input type="radio" name="tdest" value="new"> <span>Save as a new file…</span></label>';
-  go.before(box);
+  $('#tOptions').append(box);
   box.addEventListener('change', e => { if (e.target.name === 'tdest') try { localStorage.setItem('rasm_tdest', e.target.value); } catch (_) {} });
   const sync = () => {
     const ok = directOk(); box.hidden = !ok;

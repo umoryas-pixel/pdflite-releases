@@ -80,6 +80,11 @@
   </nav>
   <div class="tpane">
   <div class="thead"><div><h3 id="tHead">Compress</h3><p id="tDesc"></p></div><button id="tX" class="ib" title="Close" aria-label="Close">✕</button></div>
+  <div id="tOptions" tabindex="0" role="region" aria-labelledby="tHead">
+  <div id="ocrResult" hidden>
+    <div class="ocrRow"><label for="ocrText">Recognized text</label><button id="ocrCopy" class="out">Copy text result</button><button id="ocrSaveText" class="out">Save TXT</button></div>
+    <textarea id="ocrText" readonly dir="auto" spellcheck="false"></textarea>
+  </div>
   <div id="tdrop">Drop PDF files here or click to choose</div>
   <input id="tfile" type="file" accept=".pdf,application/pdf" multiple hidden>
   <ul id="tlist"></ul>
@@ -103,6 +108,11 @@
   <select id="timg" hidden><option value="a4">A4 pages (fit and centre)</option><option value="img">Page size = image size</option></select>
   <select id="tfmt" hidden><option value="s">JPG · standard (150 dpi)</option><option value="h">JPG · high quality (220 dpi)</option><option value="p">PNG · lossless (150 dpi)</option></select>
   <div id="tocrBox" hidden>
+    <div class="ocrRow">
+      <input type="file" id="ocrFile" accept="image/png,image/jpeg,image/webp,image/bmp" hidden>
+      <button class="out" id="ocrPick">Choose image</button>
+      <bdi id="ocrName" data-keep></bdi><button id="ocrClear" hidden>Remove image</button>
+    </div>
     <p class="note" id="tocrInfo"></p>
     <select id="tlang"><option value="ara+eng">Arabic + English (recommended)</option><option value="eng">English only</option><option value="ara">Arabic only</option></select>
     <label><input type="checkbox" id="tocrPdf"> <span>Also save a searchable PDF copy<br><small style="color:var(--mut)">English letters and numbers only. Arabic stays searchable inside Rasm.</small></span></label>
@@ -121,8 +131,9 @@
     <p class="note" id="tpwnote"></p>
   </div>
   <select id="tlvl"><option value="b">Balanced (good quality, smaller)</option><option value="s">Strong (smallest size)</option></select>
+  </div>
   <button id="tgo" class="pri" disabled>Compress</button>
-  <div id="tmsg"></div>
+  <div id="tmsg" role="status" aria-live="polite"></div>
   </div>
 </div></dialog>
 <div id="pop" hidden></div>
@@ -197,6 +208,9 @@
     <tr><td><kbd>Space</kbd>+drag</td><td>Move the page</td><td><kbd>Ctrl</kbd>+<kbd>G</kbd></td><td>Go to page</td></tr>
     <tr><td><kbd>Home</kbd> / <kbd>End</kbd></td><td>First / last page</td><td><kbd>PgUp</kbd> / <kbd>PgDn</kbd></td><td>Page up / down</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Tab</kbd></td><td>Next tab</td><td><kbd>Ctrl</kbd>+<kbd>W</kbd></td><td>Close tab</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>+</kbd> / <kbd>−</kbd></td><td>Rotate page right / left</td><td><kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>2</kbd></td><td>Actual size / fit page</td></tr>
+    <tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>Previous / next page</td><td><kbd>Ctrl</kbd>+<kbd>L</kbd></td><td>Full screen</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd></td><td>Search all open documents</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd></td><td>Go to page</td></tr>
   </table>
 </dialog>
 <dialog id="dUpd" aria-labelledby="upT">
@@ -239,4 +253,10 @@
 <script src="workspace.js"></script>
 <script src="a11y.js"></script>
 <script src="rc3.js"></script>
-<script src="trialro.js"></script></body></html>
+<script src="trialro.js"></script>
+<script src="desk.js"></script>
+<script src="selection.js"></script>
+<script src="reading.js"></script>
+<script src="routines.js"></script>
+<script src="preflight.js"></script>
+</body></html>

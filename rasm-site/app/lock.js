@@ -20,32 +20,33 @@
   const APP = !!(T && !PHONE);
   const ar = () => LANG === 'ar';
   const add = {
-    'Lock': 'قفل', 'Lock document': 'قفل المستند',
-    'Finish and lock: put the signature into the page and seal the document so it cannot be changed': 'إنهاء وقفل: دمج التوقيع في الصفحة وختم المستند حتى لا يمكن تعديله',
-    'Lock with your signature': 'القفل بتوقيعك',
-    'Your signature and all markup become part of the page, so they cannot be moved or copied. The document is then sealed with a digital signature: if anyone changes it, Rasm, Acrobat and other readers show the signature as broken.': 'يصبح توقيعك وكل التعليقات جزءاً من الصفحة، فلا يمكن تحريكها ولا نسخها. ثم يُختم المستند بتوقيع رقمي: فإن غيّره أحد أظهر رسم وAcrobat وسائر البرامج أن التوقيع قد بطل.',
-    'The locked document is saved as a new file. Your original stays as it is.': 'يُحفظ المستند المقفل في ملف جديد، ويبقى الأصل كما هو.',
+    'A drawing, typed name or image adds a visual mark only.': 'الرسم أو الكتابة أو الصورة تضيف توقيعاً مرئياً فقط.',
+    'Digital signature': 'توقيع رقمي',
+    'Sign a copy with a digital certificate': 'توقيع نسخة بشهادة رقمية',
+    'Sign PDF with a certificate': 'توقيع PDF بشهادة رقمية',
+    'Save a signed copy that reveals later changes. Your marks and form entries become part of the pages. The original stays separate.': 'احفظ نسخة موقّعة تكشف أي تعديل لاحق. تُدمج التعليقات وبيانات النموذج في صفحات النسخة، ويبقى الأصل منفصلاً.',
+    'Review this certificate and save under a new name.': 'راجع بيانات الشهادة واحفظ النسخة باسم جديد.',
     'Set up your signing certificate': 'إعداد شهادة التوقيع',
-    'A certificate proves the signature is yours. Make a personal one now, or use a certificate file from your company or a certificate authority.': 'الشهادة تُثبت أن التوقيع توقيعك. أنشئ شهادة شخصية الآن، أو استخدم ملف شهادة من جهة عملك أو من جهة توثيق معتمدة.',
-    'Personal certificate': 'شهادة شخصية', 'Certificate file (.pfx)': 'ملف شهادة (.pfx)',
+    'Use a document signing certificate or create a self-signed one on this PC.': 'استخدم شهادة لتوقيع المستندات، أو أنشئ شهادة ذاتية على هذا الجهاز.',
+    'Self-signed': 'شهادة ذاتية', 'Import certificate': 'استيراد شهادة',
     'Your name (as it should appear)': 'اسمك (كما تريد أن يظهر)', 'Email (optional)': 'البريد الإلكتروني (اختياري)',
     'Organisation (optional)': 'الجهة (اختياري)', 'Create certificate': 'إنشاء الشهادة',
     'Choose .pfx or .p12 file…': 'اختر ملف ‎.pfx أو ‎.p12…', 'Certificate password': 'كلمة مرور الشهادة', 'Use this certificate': 'استخدام هذه الشهادة',
     'A personal certificate is made and kept on this computer only. Readers such as Acrobat detect any change to the document, but show the signer\'s identity as not verified by an authority.': 'تُنشأ الشهادة الشخصية وتُحفظ على هذا الحاسوب وحده. تكشف البرامج مثل Acrobat أي تعديل على المستند، لكنها تعرض هوية الموقّع على أنها غير موثّقة من جهة معتمدة.',
-    'Certificates from a certificate authority are shown as verified in Acrobat.': 'الشهادات الصادرة عن جهة معتمدة تظهر موثّقة في Acrobat.',
+    'Acrobat checks the certificate chain and validity. Importing a file alone does not establish trust.': 'يتحقق Acrobat من صلاحية الشهادة وسلسلة الثقة لدى المستلم. استيراد الملف وحده لا يضمن توثيق الهوية.',
     'Change certificate': 'تغيير الشهادة', 'Remove certificate': 'حذف الشهادة',
     'Reason (optional)': 'السبب (اختياري)', 'Approved and signed': 'تمت الموافقة والتوقيع',
-    'Lock and save as…': 'قفل وحفظ باسم…', 'Cancel': 'إلغاء',
-    'Making your certificate…': 'جارٍ إنشاء شهادتك…', 'Locking…': 'جارٍ القفل…',
-    'Locked and signed. Nobody can change it without the signature showing as broken.': 'تم القفل والتوقيع. لا يستطيع أحد تعديله دون أن يظهر بطلان التوقيع.',
+    'Sign and save a copy…': 'توقيع وحفظ نسخة…', 'Cancel': 'إلغاء',
+    'Making your certificate…': 'جارٍ إنشاء شهادتك…', 'Signing…': 'جارٍ التوقيع…',
+    'Digitally signed copy saved. Open it to review the signature.': 'حُفظت النسخة الموقّعة رقمياً. افتحها لمراجعة التوقيع.',
     'Open it': 'افتحه',
     'This document is signed and locked. Use "Edit a copy" to change a copy of it.': 'هذا المستند موقّع ومقفل. استخدم «تعديل نسخة» لتعديل نسخة منه.',
     'Edit a copy': 'تعديل نسخة', 'Details': 'التفاصيل',
     'Editing a copy. Save it as a new file: the signed document stays as it is.': 'تعدّل نسخة. احفظها ملفاً جديداً، ويبقى المستند الموقّع كما هو.',
-    'Changes to a copy are not signed. Lock the copy again to sign it.': 'التعديلات على النسخة غير موقّعة. اقفل النسخة مجدداً لتوقيعها.',
-    'You have not placed a signature on the page. Lock seals the document as it is now.': 'لم تضع توقيعاً على الصفحة بعد. القفل يختم المستند على حاله الآن.',
-    'Signature placed. When you are done, lock the document so it cannot be changed.': 'وُضع التوقيع. عند الانتهاء اقفل المستند حتى لا يمكن تعديله.',
-    'Lock…': 'قفل…',
+    'This copy is unsigned. Use Digital signature to sign it.': 'هذه النسخة غير موقّعة. اختر «توقيع رقمي بشهادة» لتوقيعها.',
+    'No signature image is needed. The digital signature appears in the PDF signatures panel.': 'صورة التوقيع اختيارية. يظهر التوقيع الرقمي في لوحة التوقيعات بقارئ PDF.',
+    'Visual signature added. Sign with a certificate to detect later changes.': 'أُضيف التوقيع المرئي. وقّع بشهادة رقمية لكشف أي تعديل لاحق.',
+    'Sign digitally…': 'توقيع رقمي…',
     'Enter your name': 'أدخل اسمك', 'Choose the certificate file': 'اختر ملف الشهادة',
     'Wrong password for this certificate file': 'كلمة مرور ملف الشهادة غير صحيحة',
     'This certificate has expired': 'انتهت صلاحية هذه الشهادة',
@@ -96,7 +97,12 @@
     let b = $('#sigBar');
     if (!b) {
       b = document.createElement('div'); b.id = 'sigBar'; b.hidden = true; b.setAttribute('data-keep', '');
-      const v = $('#viewer'); v.parentNode.insertBefore(b, v);
+      // The viewer covers the main panel. Reserve a row outside it for the status and controls.
+      b.setAttribute('role', 'status');
+      $('#wrap').before(b);
+      if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
+        if (V.doc && V.fit) relayout();
+      }).observe(b);
     }
     return b;
   }
@@ -113,9 +119,12 @@
   function showBar() {
     const b = bar(), s = V.sig;
     if (!s) { b.hidden = true; b.className = ''; document.body.classList.remove('sig-locked'); return; }
-    const who = esc2(s.signer || (ar() ? 'غير معروف' : 'unknown')), when = fmtTime((s.certified != null ? s.list.find(x => x.certified != null) : s.last).time);
+    const who = '<bdi>' + esc2(s.signer || (ar() ? 'غير معروف' : 'unknown')) + '</bdi>', when = fmtTime((s.certified != null ? s.list.find(x => x.certified != null) : s.last).time);
     let cls, msg, btns = '';
-    if (!s.ok) {
+    if (!s.ok && !s.list.some(x => !x.intact && x.error === 'the document was changed after it was signed')) {
+      cls = 'bad';
+      msg = ar() ? 'تعذّر تأكيد سلامة النسخة الحالية بالكامل. راجع تفاصيل التوقيع.' : 'The full current document could not be verified. Review signature details.';
+    } else if (!s.ok) {
       cls = 'bad';
       msg = ar() ? '⚠ عُدّل هذا المستند بعد أن وقّعه ' + who + '. التوقيع لم يعد صالحاً.' : '⚠ This document was changed after ' + who + ' signed it. The signature is no longer valid.';
     } else if (V.sigCopy) {
@@ -123,8 +132,9 @@
       msg = ar() ? 'تعدّل نسخة. احفظها ملفاً جديداً، ويبقى المستند الموقّع كما هو.' : 'Editing a copy. Save it as a new file: the signed document stays as it is.';
     } else {
       cls = 'ok';
-      msg = ar() ? '🔒 موقّع ومقفل من ' + who + (when ? ' في ' + when : '') + '. لا يُسمح بأي تعديل.' : '🔒 Signed and locked by ' + who + (when ? ' on ' + when : '') + '. No changes are allowed.';
+      msg = ar() ? '🔒 موقّع ومقفل من ' + who + (when ? ' في ' + when : '') + '. التعديل مقفل في رسم.' : '🔒 Signed and locked by ' + who + (when ? ' on ' + when : '') + '. Editing disabled in Rasm.';
       if (s.selfSigned) msg += ar() ? ' (شهادة شخصية، الهوية غير موثّقة)' : ' (personal certificate, identity not verified)';
+      else msg += ar() ? ' (لم يتحقق رسم من سلسلة الثقة)' : ' (certificate trust not checked by Rasm)';
       btns = '<button data-a="copy">' + (ar() ? 'تعديل نسخة' : 'Edit a copy') + '</button>';
     }
     b.className = cls; b.hidden = false;
@@ -148,7 +158,7 @@
       else if (f.arrayBuffer && f.size < 300e6) list = await T.core.invoke('sign_info_bytes', await rawBody(new Uint8Array(await f.arrayBuffer())));
       if (V.src !== f) return; // another file was opened meanwhile
       applySig(list);
-    } catch (e) { applySig(null); }
+    } catch (e) { if (V.src === f) applySig(null); }
   }
 
   if (typeof openDoc === 'function') {
@@ -213,7 +223,7 @@
     const a = e.target.closest('button'); if (!a) return;
     if (a.dataset.a === 'copy') {
       V.locked = false; V.sigCopy = true; copies.add(ckey(V.src)); showBar();
-      toast('Changes to a copy are not signed. Lock the copy again to sign it.', 5000);
+      toast('This copy is unsigned. Use Digital signature to sign it.', 5000);
     } else if (a.dataset.a === 'info') showDetails();
   });
 
@@ -232,7 +242,7 @@
         (x.fingerprint ? '<div class="mut fp">SHA-256: ' + esc2(x.fingerprint.replace(/(.{4})/g, '$1 ').trim()) + '</div>' : '') + '</div>';
     };
     d.innerHTML = '<h3>' + (ar() ? 'التوقيعات' : 'Signatures') + ' <button data-x>✕</button></h3>' + s.list.map(row).join('') +
-      '<p class="note">' + (ar() ? 'للتحقق من هوية الموقّع بشهادة شخصية، قارن البصمة أعلاه بما يرسله لك الموقّع.' : 'To confirm who signed with a personal certificate, compare the fingerprint above with the one the signer gives you.') + '</p>';
+      '<p class="note">' + (ar() ? 'يفحص رسم سلامة التوقيع دون التحقق من سلسلة الثقة أو إلغاء الشهادة. راجع حالة الثقة في Acrobat، أو قارن بصمة الشهادة الذاتية مع الموقّع عبر قناة مستقلة.' : 'Rasm checks signature integrity. It does not check certificate trust or revocation. Check trust in Acrobat or confirm a self-signed fingerprint through an independent channel.') + '</p>';
     d.querySelector('[data-x]').onclick = () => d.close();
     d.showModal();
   }
@@ -243,30 +253,44 @@
   const signBtn = $('#bSign');
   if (signBtn) {
     const b = document.createElement('button');
-    b.id = 'bLock'; b.textContent = 'Lock';
-    b.title = 'Finish and lock: put the signature into the page and seal the document so it cannot be changed';
+    b.id = 'bLock'; b.textContent = 'Digital signature';
+    b.title = 'Sign a copy with a digital certificate';
     signBtn.after(b);
     b.onclick = () => openLock();
+    const visual = $('#dSign');
+    const tip = document.createElement('p');
+    tip.className = 'note';
+    tip.textContent = 'A drawing, typed name or image adds a visual mark only.';
+    const link = document.createElement('button');
+    link.id = 'signWithCert'; link.type = 'button'; link.textContent = 'Sign digitally…';
+    link.onclick = () => { visual.close(); b.click(); };
+    tip.append(' ', link);
+    visual.querySelector('h3').after(tip);
+    if (ar()) trTree(tip);
   }
   if (typeof placePending === 'function') {
     const _pp = placePending;
     placePending = function (n, p) {
       const k = V.pending && V.pending.kind;
       const r = _pp(n, p);
-      if (k === 'sig') toast('Signature placed. When you are done, lock the document so it cannot be changed.', 7000, { label: 'Lock…', fn: openLock });
+      if (k === 'sig') toast('Visual signature added. Sign with a certificate to detect later changes.', 7000, { label: 'Sign digitally…', fn: openLock });
       return r;
     };
   }
 
   const st = document.createElement('style');
   st.textContent = `
-#sigBar{display:flex;align-items:center;gap:8px;padding:6px 12px;font-size:13px;border-bottom:1px solid var(--line)}
-#sigBar .m{flex:1}#sigBar button{padding:3px 10px;font-size:12px}
-#sigBar.ok{background:#16a34a1f;color:var(--fg)}#sigBar.bad{background:#dc26261f;color:#b91c1c}#sigBar.copy{background:#f59e0b24}
+#sigBar{display:flex;flex:none;flex-wrap:wrap;max-height:25vh;overflow:auto;align-items:center;gap:8px;padding:6px 12px;font-size:13px;border-bottom:1px solid var(--line)}
+#sigBar .m{flex:1 1 240px;overflow-wrap:anywhere;unicode-bidi:plaintext}#sigBar button{padding:3px 10px;font-size:12px}
+#sigBar.ok{background:var(--acc-t);color:var(--fg)}#sigBar.bad{background:#dc26261f;color:#b91c1c}#sigBar.copy{background:#f59e0b24}
 @media(prefers-color-scheme:dark){#sigBar.bad{color:#fca5a5}}
 body.sig-locked #mk [data-tool]:not([data-tool="select"]),body.sig-locked #bSign,body.sig-locked #bStamp,body.sig-locked #bShape,body.sig-locked #bMeas,body.sig-locked #bLock{opacity:.4}
 body.sig-locked .fm .ff{pointer-events:none}
-#dLock{max-width:520px}#dLock .tt{margin:8px 0}#dLock input[type=text],#dLock input[type=email],#dLock input[type=password]{width:100%;margin:4px 0}
+#dLock{width:min(520px,94vw);max-height:92vh;overflow:auto;overflow-wrap:anywhere}
+#dLock .row{flex-wrap:wrap}#dLock .tt{margin:8px 0;grid-template-columns:repeat(2,minmax(0,1fr))}
+#dLock .tt button{white-space:normal}#dLock .tt button.on{color:var(--acc);font-weight:600}
+#dLock .note{line-height:1.55}#lkWho .trust{margin-top:5px;font-weight:600}
+#dLock input[type=text],#dLock input[type=email],#dLock input[type=password]{width:100%;margin:4px 0}
 #dLock .who{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px}
 #dLock .who .mut,#dSigInfo .mut{color:var(--mut);font-size:12px}#dLock .err{color:#dc2626;min-height:1.4em;font-size:13px}
 #dSigInfo{max-width:560px}#dSigInfo .sgi{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px;line-height:1.6}#dSigInfo .fp{font-family:monospace;direction:ltr;text-align:left}
@@ -276,24 +300,24 @@ body.sig-locked .fm .ff{pointer-events:none}
   const dlg = document.createElement('dialog');
   dlg.id = 'dLock';
   dlg.innerHTML = `
-<h3>Lock with your signature <button data-x>✕</button></h3>
-<p class="note">Your signature and all markup become part of the page, so they cannot be moved or copied. The document is then sealed with a digital signature: if anyone changes it, Rasm, Acrobat and other readers show the signature as broken.</p>
+<h3>Sign PDF with a certificate <button data-x>✕</button></h3>
+<p class="note">Save a signed copy that reveals later changes. Your marks and form entries become part of the pages. The original stays separate.</p>
 <section id="lkSetup" hidden>
   <h4 style="margin:10px 0 4px">Set up your signing certificate</h4>
-  <p class="note">A certificate proves the signature is yours. Make a personal one now, or use a certificate file from your company or a certificate authority.</p>
-  <div class="tt"><button data-m="p" class="on">Personal certificate</button><button data-m="f">Certificate file (.pfx)</button></div>
-  <div id="lkP">
+  <p class="note">Use a document signing certificate or create a self-signed one on this PC.</p>
+  <div class="tt"><button data-m="f" class="on" aria-pressed="true">Import certificate</button><button data-m="p" aria-pressed="false">Self-signed</button></div>
+  <div id="lkP" hidden>
     <input type="text" id="lkName" placeholder="Your name (as it should appear)" maxlength="64">
     <input type="email" id="lkMail" placeholder="Email (optional)" maxlength="128" dir="ltr">
     <input type="text" id="lkOrg" placeholder="Organisation (optional)" maxlength="64">
     <p class="note">A personal certificate is made and kept on this computer only. Readers such as Acrobat detect any change to the document, but show the signer's identity as not verified by an authority.</p>
     <div class="row"><span class="grow"></span><button id="lkMake" class="pri">Create certificate</button></div>
   </div>
-  <div id="lkF" hidden>
-    <div class="row"><button id="lkPick">Choose .pfx or .p12 file…</button><span id="lkFn" class="note"></span></div>
+  <div id="lkF">
+    <div class="row"><button id="lkPick">Choose .pfx or .p12 file…</button><span id="lkFn" class="note" data-keep dir="auto"></span></div>
     <input type="file" id="lkFile" accept=".pfx,.p12" hidden>
-    <input type="password" id="lkPw" placeholder="Certificate password">
-    <p class="note">Certificates from a certificate authority are shown as verified in Acrobat.</p>
+    <input type="password" id="lkPw" autocomplete="off" placeholder="Certificate password">
+    <p class="note">Acrobat checks the certificate chain and validity. Importing a file alone does not establish trust.</p>
     <div class="row"><span class="grow"></span><button id="lkUse" class="pri">Use this certificate</button></div>
   </div>
 </section>
@@ -301,9 +325,9 @@ body.sig-locked .fm .ff{pointer-events:none}
   <div class="who" id="lkWho" data-keep></div>
   <div class="row"><button id="lkChange">Change certificate</button><button id="lkDel">Remove certificate</button></div>
   <input type="text" id="lkWhy" placeholder="Reason (optional)" maxlength="120">
-  <p class="note" id="lkNoSig" style="color:#b45309">You have not placed a signature on the page. Lock seals the document as it is now.</p>
-  <p class="note">The locked document is saved as a new file. Your original stays as it is.</p>
-  <div class="row"><span class="grow"></span><button data-x>Cancel</button><button id="lkLock" class="pri">Lock and save as…</button></div>
+  <p class="note" id="lkNoSig">No signature image is needed. The digital signature appears in the PDF signatures panel.</p>
+  <p class="note">Review this certificate and save under a new name.</p>
+  <div class="row"><span class="grow"></span><button data-x>Cancel</button><button id="lkLock" class="pri">Sign and save a copy…</button></div>
 </section>
 <div class="err" id="lkErr" data-keep></div>`;
   document.body.appendChild(dlg);
@@ -314,7 +338,11 @@ body.sig-locked .fm .ff{pointer-events:none}
      next time the dialog opens */
   dlg.addEventListener('close', () => { q('#lkPw').value = ''; pfx = null; q('#lkFn').textContent = ''; });
   dlg.querySelectorAll('[data-m]').forEach(x => x.onclick = () => {
-    dlg.querySelectorAll('[data-m]').forEach(y => y.classList.toggle('on', y === x));
+    setErr('');
+    dlg.querySelectorAll('[data-m]').forEach(y => {
+      y.classList.toggle('on', y === x);
+      y.setAttribute('aria-pressed', String(y === x));
+    });
     q('#lkP').hidden = x.dataset.m !== 'p'; q('#lkF').hidden = x.dataset.m !== 'f';
   });
   const errMsg = e => { const m = String(e && e.message || e); return (LANG === 'ar' && AR[m]) || m; };
@@ -326,11 +354,16 @@ body.sig-locked .fm .ff{pointer-events:none}
     const until = w.until ? new Date(w.until * 1000).toLocaleDateString(ar() ? 'ar' : undefined) : '';
     q('#lkWho').innerHTML = '<b>' + esc2(w.name) + '</b>' + (w.email ? ' &lt;' + esc2(w.email) + '&gt;' : '') + (w.org ? ' · ' + esc2(w.org) : '') +
       '<div class="mut">' + (w.selfSigned ? (ar() ? 'شهادة شخصية على هذا الحاسوب' : 'Personal certificate on this computer') : (ar() ? 'صادرة عن ' : 'Issued by ') + esc2(w.issuer)) +
-      (until ? (ar() ? ' · صالحة حتى ' : ' · valid until ') + until : '') + '</div>';
+      (until ? (ar() ? ' · تنتهي في ' : ' · expires ') + until : '') + '</div>' +
+      '<div class="trust">' + (w.selfSigned
+        ? (ar() ? 'شهادة ذاتية. لم تُوثّق جهة مستقلة هوية الموقّع.' : 'Self-signed. No independent identity verification.')
+        : (ar() ? 'شهادة مستوردة. يحدّد قارئ المستلم مدى الثقة بها.' : 'Imported certificate. Trust depends on the recipient’s PDF reader.')) + '</div>';
   }
   function mode(setup) {
     q('#lkSetup').hidden = !setup; q('#lkGo').hidden = setup;
-    if (!setup) showWho();
+    if (setup) q('[data-m="f"]').click();
+    else showWho();
+    dlg.scrollTop = 0;
   }
 
   async function openLock() {
@@ -340,8 +373,10 @@ body.sig-locked .fm .ff{pointer-events:none}
     setErr('');
     if (!dlg.open) { q('#lkPw').value = ''; pfx = null; q('#lkFn').textContent = ''; }
     try { who = await inv('sign_identity'); } catch (e) { who = null; }
-    if (who && who.error) { setErr(who.error); who = null; }
+    const issue = who && who.error;
+    if (issue) who = null;
     mode(!who);
+    if (issue) setErr(issue);
     if (!who && !q('#lkName').value) q('#lkName').value = (typeof lsWho === 'function' && lsWho()) || '';
     q('#lkWhy').value = q('#lkWhy').value || (ar() ? 'تمت الموافقة والتوقيع' : 'Approved and signed');
     q('#lkNoSig').hidden = V.ann.some(a => a.kind === 'sig');
@@ -382,7 +417,7 @@ body.sig-locked .fm .ff{pointer-events:none}
     locking = true; q('#lkLock').disabled = true;
     try { p = await inv('pick_save', { name: nm + '-signed.pdf', label: 'PDF', ext: 'pdf' }); } catch (e) { setErr(e); }
     if (!p) { locking = false; q('#lkLock').disabled = false; return; }
-    toast('Locking…', 0);
+    toast('Signing…', 0);
     try {
       /* RC2-01: a document transaction like Save as: the signed file is a new copy, so the open
          file keeps its unsaved changes unless it cannot be saved where it is */
@@ -399,7 +434,7 @@ body.sig-locked .fm .ff{pointer-events:none}
       lastSaved = { path: p, name: base(p), bytes: null };
       updateSave();
       const saved = lastSaved;
-      toast('Locked and signed. Nobody can change it without the signature showing as broken.', 10000, { label: 'Open it', fn: () => openSaved(saved) });
+      toast('Digitally signed copy saved. Open it to review the signature.', 10000, { label: 'Open it', fn: () => openSaved(saved) });
     } catch (e) { toast(''); setErr(e); }
     locking = false; q('#lkLock').disabled = false;
   };
