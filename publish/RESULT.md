@@ -1,3 +1,11 @@
-# Rasm publish result (2026-12-17T06:43:43Z, run 49994420157)
-- version 1.0.9, mode done
-- already published earlier, nothing to do
+# Rasm publish result (2026-12-17T07:46:36Z, run 50003708579)
+- version 1.0.10, mode publish
+- installer sha256 8a09a8e0f10076f2cfc8127f7bbd336821ee9a5fc0bb8c7f52e84debcfcb6011
+- site overlay site-files.zip applied
+- token check: {"success":true,"status":"active","errors":[]}
+- Cloudflare account a7a3e5… and project rasm-pdf reachable
+- Cloudflare Pages rasm-pdf deployed
+- GitHub release v1.0.10 created (latest)
+- GitHub feed: 1.0.10, site feed: 1.0.10
+- site installer sha256 8a09a8e0f10076f2cfc8127f7bbd336821ee9a5fc0bb8c7f52e84debcfcb6011
+- PUBLISHED Rasm 1.0.10
