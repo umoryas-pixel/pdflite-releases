@@ -1,6 +1,6 @@
 /* Install a complete app before retiring the last working version. Only Rasm's
    static assets are cached. No user PDFs, checkout pages or API responses. */
-const version = '1.0.10-4ca9afcd1a3e';
+const version = '1.0.11-ed727797bc27';
 const scope = self.registration.scope;
 const C = 'pdflite-' + (version.startsWith('__') ? '1.0.9-dev' : version);
 const asset = path => new URL(path, scope).href;

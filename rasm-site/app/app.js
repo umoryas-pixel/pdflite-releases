@@ -226,6 +226,7 @@ licUI();setInterval(licUI,6e5);addEventListener('focus',licUI);
 setTimeout(()=>{if(licStatus().state!=='licensed'){if(localStorage.pl_dev)licCheck();if(+localStorage.pl_wait>Date.now()-864e5&&!actTimer)startWait()}},4000);
 addEventListener('focus',()=>{if(+localStorage.pl_wait>Date.now()-864e5&&licStatus().state!=='licensed')licCheck()});
 const NEWS={
+  '1.0.11':['Turning pages is smoother: the page you stop on is drawn first, pages you flipped past are no longer drawn, a page you come back to shows at once, and a page can no longer stay white.'],
   '1.0.10':['The approved Rasm icon (the blue PDF document) is back on Windows: title bar, taskbar, Start menu, desktop shortcut and installer.'],
   '1.0.9':[
     'Files open with fewer repeated reads. Thumbnails load when you show them.',
@@ -249,6 +250,7 @@ const NEWS={
    and a missing or damaged record say nothing. The record (rasm_ack) is its own, apart from the
    trial; the full notes are under Settings, Release notes. */
 const NEWS_AR={
+  '1.0.11':['تقليب الصفحات أسلس: تُرسم الصفحة التي تقف عندها أولًا، ولا تُرسم الصفحات التي تجاوزتها، وتظهر الصفحة التي تعود إليها فورًا، ولن تبقى صفحة بيضاء بعد اليوم.'],
   '1.0.10':['عادت أيقونة رسم المعتمدة (مستند PDF الأزرق) إلى ويندوز: في شريط العنوان وشريط المهام وقائمة ابدأ واختصار سطح المكتب وبرنامج التثبيت.'],
   '1.0.9':[
     'قلّلنا تكرار قراءة الملف عند فتحه. تظهر الصور المصغّرة عند فتح لوحتها.',
@@ -607,6 +609,33 @@ function viewKey(){
 function releasePictures(k){
   const m=TABPIC.get(k);if(m){m.forEach(c=>{c.width=c.height=0});TABPIC.delete(k)}
 }
+/* Quick pictures: a small copy of every page drawn lately (per document, the last PV_MAX), so a page
+   scrolled back to shows at once, slightly soft, while its sharp picture is drawn; and, when the
+   engine is slow on this document, a small picture drawn first for a page never seen, so flipping
+   pages never shows a white page while the sharp one is on its way. */
+const PV=new WeakMap(),PV_MAX=60,PV_W=480,PERF=new WeakMap();
+function pvGet(doc,n){const m=PV.get(doc),c=m&&m.get(n);if(!c||!c.width)return null;m.delete(n);m.set(n,c);return c}
+function pvPut(doc,n,src){
+  if(!doc||!src||!src.width||!src.height)return;let m=PV.get(doc);if(!m)PV.set(doc,m=new Map());
+  const old=m.get(n);if(old&&old.width>=Math.min(PV_W,src.width))return;
+  const k=Math.min(1,PV_W/src.width),c=old||document.createElement('canvas');m.delete(n);
+  c.width=Math.max(1,Math.round(src.width*k));c.height=Math.max(1,Math.round(src.height*k));
+  const x=c.getContext('2d',{alpha:false});x.imageSmoothingQuality='medium';x.drawImage(src,0,0,c.width,c.height);m.set(n,c);
+  while(m.size>PV_MAX){const[k0,c0]=m.entries().next().value;c0.width=c0.height=0;m.delete(k0)}}
+/* puts the quick picture of page d (a copy: the one kept stays kept) where the sharp one will go */
+function pvShow(d,src){if(!src)return false;const c=document.createElement('canvas');c.width=src.width;c.height=src.height;c.getContext('2d',{alpha:false}).drawImage(src,0,0);
+  c._pv=1;c.style.width='100%';c.style.height='100%';d.insertBefore(c,d.firstChild);d._stale=c;return true}
+/* how long the engine takes on this document (ms, moving average) for sharp and for quick pictures */
+function perfOf(doc){let p=PERF.get(doc);if(!p)PERF.set(doc,p={sharp:0,quick:0});return p}
+function perfNote(doc,k,ms){const p=perfOf(doc);p[k]=p[k]?p[k]*.7+ms*.3:ms}
+/* a quick picture first only pays when the sharp one is slow and the quick one is much faster (a CAD sheet costs the same at any size) */
+function wantQuick(doc,pixels){const p=perfOf(doc);if(p.quick&&p.sharp&&p.quick>p.sharp*.55)return false;return p.sharp?p.sharp>180:pixels>3.5e6}
+/* tells the engine which pages are on screen (drawn first) and which are kept around them (anything else queued is dropped) */
+let viewSent='',viewRaf=0;
+function schedView(){if(!V.native||viewRaf)return;viewRaf=requestAnimationFrame(sendView)}
+function sendView(){viewRaf=0;if(!V.native||!V.doc||!T)return;const v=$('#viewer'),R=v.getBoundingClientRect(),show=[],keep=[];
+  for(const d of pages()){if(!d._vis)continue;const n=+d.dataset.n-1;keep.push(n);const r=d.getBoundingClientRect();if(r.bottom>R.top&&r.top<R.bottom&&r.right>R.left&&r.left<R.right&&r.height)show.push(n)}
+  const k=show.join()+'|'+keep.join();if(k===viewSent)return;viewSent=k;inv('pdf_view',{show,keep}).catch(()=>{})}
 const pageShell=document.createElement('div');
 pageShell.className='pg';pageShell.innerHTML='<div class="ov"></div><svg class="an" preserveAspectRatio="none"></svg>';
 function build(){
@@ -634,7 +663,8 @@ function build(){
   v.appendChild(fr);
   v.classList.toggle('vm-single',V.view==='single');v.classList.toggle('vm-two',viewCols()===2);v.classList.toggle('vm-cover',V.view==='cover');
   if(V.view==='single'){const c=v.children[Math.min(V.cur,c0(v))-1];if(c)c.classList.add('cur')}
-  const io=V.io=new IntersectionObserver(es=>es.forEach(e=>{if(io!==V.io||!e.target.isConnected)return;e.target._vis=e.isIntersecting;e.isIntersecting?draw(e.target):undraw(e.target)}),{root:v,rootMargin:'900px 0px'});
+  viewSent='';
+  const io=V.io=new IntersectionObserver(es=>{es.forEach(e=>{if(io!==V.io||!e.target.isConnected)return;e.target._vis=e.isIntersecting;e.isIntersecting?draw(e.target):undraw(e.target)});schedView()},{root:v,rootMargin:'1200px 0px'});
   [...v.children].forEach(c=>V.io.observe(c));
   paintAll();paintAnnAll();if(typeof formPaintAll==='function')formPaintAll();upd();schedHi();
 }
@@ -644,19 +674,23 @@ async function draw(d){
     if(doc.native){
       const w=V.sizes[n-1][0]*sc,h=V.sizes[n-1][1]*sc,dpr=Math.min(window.devicePixelRatio||1,2);
       const px=Math.min(Math.round(w*dpr),4096,Math.round(Math.sqrt(16e6*w/h)));
+      /* a page seen lately shows its quick picture at once, until the sharp one is ready */
+      if(!d._stale)pvShow(d,pvGet(doc,n));
       /* zooming out (or a small step): the picture already on screen has enough pixels, so it stays and nothing is redrawn */
       if(d._stale&&d._stale.width>=px*0.97){const c=d._stale;d._stale=null;c.style.width=w+'px';c.style.height=h+'px';d._c=c;d._r=0;return}
       /* a big drawing takes the engine a while: wait until the zoom settles, so steps passed over are never drawn */
-      if(d._stale){await new Promise(r=>setTimeout(r,120));if(doc!==V.doc||sc!==V.scale||!d.isConnected||!d._vis){d._r=0;return}}
+      if(d._stale&&!d._stale._pv){await new Promise(r=>setTimeout(r,120));if(doc!==V.doc||sc!==V.scale||!d.isConnected||!d._vis){d._r=0;return}}
       /* the pages on screen come first: the engine takes the newest request of the highest priority, so pages just off screen asked after them must not go ahead */
       const vr=$('#viewer').getBoundingClientRect(),dr=d.getBoundingClientRect(),onScreen=dr.bottom>vr.top&&dr.top<vr.bottom&&dr.right>vr.left&&dr.left<vr.right;
-      const buf=await inv('pdf_render',{page:n-1,width:px,prio:onScreen?2:1,raw:true});
+      if(onScreen&&!d._stale&&wantQuick(doc,px*px*h/w))quick(d,doc,n,Math.min(px,PV_W));
+      const t0=performance.now(),buf=await inv('pdf_render',{page:n-1,width:px,prio:onScreen?2:1,raw:true,view:true});
+      perfNote(doc,'sharp',performance.now()-t0);
       if(doc!==V.doc||sc!==V.scale||!d.isConnected||!d._vis){d._r=0;return}
       const bmp=await rawBitmap(buf);
       if(doc!==V.doc||sc!==V.scale||!d.isConnected||!d._vis){bmp.close();d._r=0;return}
       const c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;c.style.width=w+'px';c.style.height=h+'px';
       c.getContext('2d',{alpha:false}).drawImage(bmp,0,0);bmp.close();
-      d.appendChild(c);d._c=c;d._r=0;dropStale(d);return;
+      d.appendChild(c);d._c=c;d._r=0;d._try=0;dropStale(d);return;
     }
     const pg=await doc.getPage(n);if(doc!==V.doc||sc!==V.scale||!d.isConnected){d._r=0;return}
     const vp=pg.getViewport({scale:sc}),dpr=Math.min(window.devicePixelRatio||1,2,Math.sqrt(16e6/(vp.width*vp.height))),c=document.createElement('canvas');
@@ -668,8 +702,20 @@ async function draw(d){
     c.width=Math.floor(vp.width*dpr);c.height=Math.floor(vp.height*dpr);c.style.width=vp.width+'px';c.style.height=vp.height+'px';
     const t=pg.render({canvasContext:c.getContext('2d',{alpha:false}),viewport:vp,transform:dpr!==1?[dpr,0,0,dpr,0,0]:null});
     V.tasks.set(d,t);await t.promise;V.tasks.delete(d);d.appendChild(c);d._c=c;dropStale(d);
-  }catch(e){}
+  }catch(e){
+    /* a picture that failed or was dropped while the page is still wanted is asked for again: a page must never stay white */
+    if(doc===V.doc&&d.isConnected&&d._vis&&!d._c&&(d._try=(d._try||0)+1)<=5){d._r=0;setTimeout(()=>{if(doc===V.doc&&d.isConnected&&d._vis&&!d._c)draw(d)},80*d._try);return}
+  }
   d._r=0;
+}
+/* the small picture asked for ahead of the sharp one (the engine draws it first) */
+async function quick(d,doc,n,width){
+  try{const t0=performance.now(),buf=await inv('pdf_render',{page:n-1,width,prio:3,raw:true,view:true});perfNote(doc,'quick',performance.now()-t0);
+    if(doc!==V.doc||!d.isConnected||d._c||d._stale)return;
+    const bmp=await rawBitmap(buf);if(doc!==V.doc||!d.isConnected||d._c||d._stale){bmp.close();return}
+    const c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;c.getContext('2d',{alpha:false}).drawImage(bmp,0,0);bmp.close();
+    pvPut(doc,n,c);c._pv=1;c.style.width='100%';c.style.height='100%';d.insertBefore(c,d.firstChild);d._stale=c;
+  }catch(e){}
 }
 /* sharp zoom: when a page needs more pixels than one canvas can hold, redraw only the part you are looking at at full detail */
 let hiT=0,hiTok=0,pjDoc=null,pjFor=null;
@@ -712,7 +758,7 @@ async function hiRender(){
   }catch(e){}
 }
 function dropStale(d){if(d._stale){d._stale.width=d._stale.height=0;d._stale.remove();d._stale=null}}
-function undraw(d){dropStale(d);clearHi(d);const t=V.tasks.get(d);if(t){t.cancel();V.tasks.delete(d)}if(d._c){d._c.width=d._c.height=0;d._c.remove();d._c=null}}
+function undraw(d){if(d._c&&V.native&&V.doc)pvPut(V.doc,+d.dataset.n,d._c);dropStale(d);clearHi(d);const t=V.tasks.get(d);if(t){t.cancel();V.tasks.delete(d)}if(d._c){d._c.width=d._c.height=0;d._c.remove();d._c=null}}
 /* V-01 page display: 'cont' (continuous, default), 'single' (one page at a time), 'two' (two
    pages side by side) and 'cover' (two pages, the first on its own like a book cover) */
 const viewCols=()=>V.view==='two'||V.view==='cover'?2:1;
@@ -1212,7 +1258,7 @@ $('#bZm').onclick=()=>zoom(1/1.2);$('#bZp').onclick=()=>zoom(1.2);$('#bFit').onc
   showPop(b,it('w','Fit width','Page fills the window width')+it('p','Fit page','Whole page visible at once')+(TOUCH?'':it('a4','A4 size','21 cm wide, like printed paper')+it('1','Actual size','100% · original PDF size'))+'<div class="sep"></div><button data-act="dark"><b>'+(document.body.classList.contains('dark')?'✓ ':'')+'Night mode</b><small>Dark pages for easier reading</small></button>'+(TOUCH&&!PHONE?'':'<button data-act="full"><b>'+(FS?'✓ ':'')+'Full screen</b><small>'+(PHONE?'Hide the bars · Back to leave':'F11 · Esc to leave')+'</small></button>')+'<button data-act="lang"><b>'+(LANG==='ar'?'English':'العربية')+'</b><small>Language · اللغة</small></button>'+
     (LIB&&V.src&&V.src._path?'<div class="sep"></div>'+(libOf(V.src._path)?'<button data-act="libin"><b>✓ In My Library</b><small>Open My Library</small></button>':'<button data-act="libadd"><b>Add to My Library</b><small>Keep track of where you stop</small></button>'):''))};
 $('#pg').onkeydown=e=>{if(e.key==='Enter'){goTo(+e.target.value);e.target.blur()}};
-$('#viewer').onscroll=()=>{cancelAnimationFrame(V.raf);V.raf=requestAnimationFrame(upd);schedHi()};
+$('#viewer').onscroll=()=>{cancelAnimationFrame(V.raf);V.raf=requestAnimationFrame(upd);schedHi();schedView()};
 window.addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();if(!V.doc||document.querySelector('dialog[open]'))return;
   const dy=e.deltaMode===1?e.deltaY*33:e.deltaY;
   zoomLive(Math.abs(dy)>=50?(dy<0?1.1:1/1.1):Math.min(1.4,Math.max(1/1.4,Math.exp(-dy*.02))),e.clientX,e.clientY)},{passive:false,capture:true});
