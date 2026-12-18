@@ -1,3 +1,11 @@
-# Rasm publish result (2026-12-17T07:48:17Z, run 50003954151)
-- version 1.0.10, mode done
-- already published earlier, nothing to do
+# Rasm publish result (2026-12-18T17:35:26Z, run 50350920342)
+- version 1.0.11, mode publish
+- installer sha256 fe80e197ac1d290e935cbe2f0c83fe0f8680f7158a18e11573733e996ef7c8a6
+- site overlay site-files-1.0.11.zip applied
+- token check: {"success":true,"status":"active","errors":[]}
+- Cloudflare account a7a3e5… and project rasm-pdf reachable
+- Cloudflare Pages rasm-pdf deployed
+- GitHub release v1.0.11 created (latest)
+- GitHub feed: 1.0.11, site feed: 1.0.11
+- site installer sha256 8a09a8e0f10076f2cfc8127f7bbd336821ee9a5fc0bb8c7f52e84debcfcb6011
+- FAILED: verification did not match 1.0.11
