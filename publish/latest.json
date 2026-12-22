@@ -1,0 +1,11 @@
+{
+  "version": "1.0.12",
+  "notes": "Rasm 1.0.12: compare files that are already open, with full screen and zoom levels. New cloud shape, and any shape can be turned into another (rectangle, cloud, circle, polygon). A right-click menu that fits what you click. A floating toolbar no longer slips under the top strip.",
+  "pub_date": "2026-12-22T16:11:35Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVReXBGeUZFbW9UY1dLcklXSmtOa2l0QUdxWWdyeEhxZytuajY1aTNzZ1U3UWtPdlFTY3NvQXB1V1lBNGdUOEQxN01RYWxFakNQaEN6WEhFM05wb2xWTjc2SzNqSTlMK3d3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTU1ODgyCWZpbGU6UmFzbV8xLjAuMTJfeDY0LXNldHVwLmV4ZQp3MHBtUU5HczV5dlh0SGFMa09Za3hCS0tFTWc5SWl3YTdQdDJFYVppdEdxZ3Q2UCtoV3JNOEdoQWRTQkNTVzdja1AyQVdnbkVLYkJ3NjYvcDlBalRDdz09Cg==",
+      "url": "https://github.com/umoryas-pixel/pdflite-releases/releases/download/v1.0.12/Rasm_1.0.12_x64-setup.exe"
+    }
+  }
+}
