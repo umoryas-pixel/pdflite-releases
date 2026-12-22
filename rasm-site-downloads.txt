@@ -17,3 +17,4 @@ Rasm_1.0.10_x64-setup.exe
 Rasm_1.0.11_x64-setup.exe
 Rasm_1.0.12_x64-setup.exe
 Rasm_1.0.13_x64-setup.exe
+Rasm_1.0.14_x64-setup.exe

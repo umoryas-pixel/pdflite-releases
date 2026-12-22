@@ -46,11 +46,19 @@ function setView(m) {
   $('#pop').addEventListener('click', e => { const x = e.target.closest('[data-view]'); if (!x) return; hidePop(); setView(x.dataset.view); });
 })();
 /* single page: the wheel turns the page at the top or bottom of a page */
+let wheelTurn = 0, wheelLast = 0, wheelDy = 0;
 $('#viewer').addEventListener('wheel', e => {
   if (V.view !== 'single' || !V.doc || e.ctrlKey) return;
-  const v = e.currentTarget, dy = e.deltaY;
-  if (dy > 0 && v.scrollTop + v.clientHeight >= v.scrollHeight - 2 && V.cur < V.doc.numPages) { e.preventDefault(); goTo(V.cur + 1); }
-  else if (dy < 0 && v.scrollTop <= 0 && V.cur > 1) { e.preventDefault(); goTo(V.cur - 1); v.scrollTop = v.scrollHeight; }
+  const v = e.currentTarget, dy = e.deltaY, now = performance.now(), size = Math.abs(dy);
+  /* one push turns one page: the tail of a touchpad push (close events, never growing) does not
+     turn another, and neither does anything in the moment right after a turn */
+  const tail = now - wheelLast < 60 && size <= wheelDy && now - wheelTurn < 900;
+  const fresh = now - wheelTurn < 220;
+  wheelLast = now; wheelDy = size;
+  if (fresh) { e.preventDefault(); return; }
+  if (tail) return;
+  if (dy > 0 && v.scrollTop + v.clientHeight >= v.scrollHeight - 2 && V.cur < V.doc.numPages) { e.preventDefault(); goTo(V.cur + 1); wheelTurn = now; }
+  else if (dy < 0 && v.scrollTop <= 0 && V.cur > 1) { e.preventDefault(); goTo(V.cur - 1); v.scrollTop = v.scrollHeight; wheelTurn = now; }
 }, { passive: false });
 
 /* ---------- G-01: Axis Guide ---------- */

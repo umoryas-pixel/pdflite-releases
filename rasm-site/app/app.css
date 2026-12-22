@@ -979,3 +979,14 @@ dialog.rd[open]{display:flex;flex-direction:column}
 /* a floating toolbar stays above and clear of the tool strip */
 #main[data-dock=float] #mk{z-index:7}
 #main[data-dock=float] #mk.v{max-height:calc(100% - 32px - var(--ctxh,0px))}
+
+/* soft appearances (about a tenth of a second) and a visible answer to a press. Menus only fade: they
+   are placed by measuring them. Reduced motion (above) switches all of it off. */
+@keyframes uiFade{from{opacity:0}}
+@keyframes uiRise{from{opacity:0;translate:0 6px}}
+dialog[open]{animation:uiRise .13s ease-out}
+dialog[open]::backdrop{animation:uiFade .13s ease-out}
+#pop,#cmenu,.uiMenu,.pmenu,#toast,#findbar{animation:uiFade .1s ease-out}
+#side:not([hidden])>*{animation:uiFade .14s ease-out}
+:where(button){transition:background-color .1s,scale .08s}
+button:not(:disabled):active{scale:.97}
