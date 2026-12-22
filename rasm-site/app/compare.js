@@ -40,6 +40,8 @@
   };
   const TAURI = !!window.__TAURI__;
   const BASE_PX = 2000, NAMES = ['Original', 'Revised'], GCOL = ['#e11d48', '#2563eb'];
+  const EXPAND = '<path d="M9 3H3V9M15 3H21V9M21 15V21H15M9 21H3V15M3 3L9 9M21 3L15 9M21 21L15 15M3 21L9 15"/>';
+  const SHRINK = '<path d="M3 9H9V3M21 9H15V3M15 21V15H21M9 21V15H3M9 9L3 3M15 9L21 3M15 15L21 21M9 15L3 21"/>';
   const DPR = () => Math.max(1, window.devicePixelRatio || 1);
   const mk = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
   const sides = ['original', 'revised'].map((name, i) => {
@@ -50,7 +52,7 @@
   });
   const views = [{ k: 1, x: 0, y: 0 }, { k: 1, x: 0, y: 0 }];
   const lay = () => ({ dx: 0, dy: 0, rot: 0, sc: 1, lock: false });
-  const C = { mode: 'pair', sync: true, fit: 'p', fitted: true, L: [lay(), lay()], how: 'none', layer: 'both', allowScale: false, pick: null, pickFrom: null, panes: [], diff: null, drag: null, filesOpen: true, gen: 0 };
+  const C = { mode: 'pair', full: false, sync: true, fit: 'p', fitted: true, L: [lay(), lay()], how: 'none', layer: 'both', solo: null, act: 0, allowScale: false, pick: null, pickFrom: null, panes: [], diff: null, drag: null, filesOpen: true, gen: 0 };
   const G = { on: false, mode: 'shared', g: [null, null], lock: false, sel: 0 };
   const renders = new Set();
   const kill = d => { try { const r = typeof d?.destroy === 'function' ? d.destroy() : d?.loadingTask?.destroy?.(); r?.catch?.(() => {}); } catch (_) {} };
@@ -66,14 +68,17 @@
     '<button type="button" role="radio" data-l="r" title="Drag or use the arrow keys to move only the Revised"><i class="cmpDot t1"></i>Revised<span class="cmpLk">' + icon(RASM_ICONS['lock-guide']) + '</span></button></span>');
   bar.insertAdjacentHTML('beforeend',
     '<span class="cmpGrp"><button type="button" id="cmpOut" class="ib" title="Zoom out (−)">' + icon(RASM_ICONS['zoom-out']) + '</button>' +
-    '<span id="cmpZv">100%</span><button type="button" id="cmpIn" class="ib" title="Zoom in (+)">' + icon(RASM_ICONS['zoom-in']) + '</button>' +
+    '<button type="button" id="cmpZv" aria-haspopup="menu" title="Choose a zoom level">100%</button><button type="button" id="cmpIn" class="ib" title="Zoom in (+)">' + icon(RASM_ICONS['zoom-in']) + '</button>' +
     '<button type="button" id="cmpFitP" class="ib" title="Fit page (0)">' + icon(RASM_ICONS['fit-page']) + '</button>' +
     '<button type="button" id="cmpFitW" class="ib" title="Fit width">' + icon(RASM_ICONS['fit-width']) + '</button>' +
     '<button type="button" id="cmpReset" title="Fit both drawings in the window; alignment is kept">Reset view</button></span>' +
+    '<span class="cmpGrp"><button type="button" id="cmpPrev" class="ib" title="Previous page (Page Up)">‹</button><span id="cmpPgs"></span>' +
+    '<button type="button" id="cmpNext" class="ib" title="Next page (Page Down)">›</button></span>' +
     '<label class="cmpChk" id="cmpSyncL" title="Pan, zoom and page changes move both drawings together"><input type="checkbox" id="cmpSync" checked> Sync</label>' +
     '<button type="button" id="cmpAlignB" aria-pressed="false">' + icon(RASM_ICONS['compare-align']) + '<span>Align</span></button>' +
     '<button type="button" id="cmpGuideB" aria-pressed="false">' + icon(RASM_ICONS['axis-guide']) + '<span>Guide</span></button>' +
-    '<button type="button" id="cmpFilesB" aria-pressed="false" aria-expanded="true" aria-controls="cmpFiles" hidden>' + icon(RASM_ICONS['compare-side-by-side']) + '<span>Files</span></button>');
+    '<button type="button" id="cmpFilesB" aria-pressed="false" aria-expanded="true" aria-controls="cmpFiles" hidden>' + icon(RASM_ICONS['compare-side-by-side']) + '<span>Files</span></button>' +
+    '<button type="button" id="cmpFull" aria-pressed="false">' + icon(EXPAND) + '<span>Full screen</span></button>');
   const alignP = $('#cmpAlign'), guideP = $('#cmpGuide');
   alignP.innerHTML = '<b id="alHead">Align Revised to Original</b>' +
     '<label>Move X <input id="alX" type="number" step="any" value="0"> pt</label><label>Y <input id="alY" type="number" step="any" value="0"> pt</label>' +
@@ -99,7 +104,7 @@
     row.innerHTML = '<span class="cmpTag t' + i + '">' + NAMES[i] + '</span><span class="cmpFname"></span>' +
       '<span class="cmpPg"><span class="cmpPgL">Page</span><span class="cmpPgI"></span><span class="cmpCnt"></span></span>' +
       '<button type="button" class="cmpPick" data-side="' + i + '"></button>' +
-      '<button type="button" class="cmpUse" data-side="' + i + '">Use open file</button>' +
+      '<button type="button" class="cmpUse" data-side="' + i + '"></button>' +
       '<button type="button" class="cmpRetry" data-side="' + i + '" hidden>Retry</button>' +
       '<button type="button" class="cmpAccept" data-side="' + i + '" hidden>Use the new version</button>' +
       '<span class="cmpFerr" role="alert"></span>';
@@ -124,7 +129,10 @@
       pick.textContent = T(s.desc ? 'Change file' : 'Select ' + NAMES[s.i] + ' PDF');
       pick.setAttribute('aria-label', T(s.desc ? 'Change the ' + NAMES[s.i] + ' file' : 'Select ' + NAMES[s.i] + ' PDF'));
       pick.classList.toggle('pri', !s.desc);
-      row.querySelector('.cmpUse').hidden = !V.doc;
+      const use = row.querySelector('.cmpUse'), many = TABS.length > 1;
+      use.hidden = !V.doc && !TABS.length;
+      use.textContent = T(many ? 'Choose from open files' : 'Use open file') + (many ? ' ▾' : '');
+      if (many) use.setAttribute('aria-haspopup', 'menu'); else use.removeAttribute('aria-haspopup');
       row.querySelector('.cmpRetry').hidden = !(s.st === 'error' && s.desc && s.desc.kind !== 'open');
       row.querySelector('.cmpAccept').hidden = s.st !== 'changed';
       row.querySelector('.cmpFerr').textContent = s.st === 'loading' ? T('Opening…') : s.err;
@@ -135,6 +143,10 @@
 
   /* ---------- geometry ---------- */
   const viewOf = p => (C.sync ? views[0] : views[p]);
+  /* in Side by side one drawing can fill the whole width (solo); the toolbar acts on the drawing
+     shown alone, else on the last one touched when the two move separately */
+  const solo = () => (C.mode === 'pair' ? C.solo : null);
+  const main = () => solo() ?? (C.mode === 'pair' && !C.sync ? C.act : 0);
   const Vm = v => new DOMMatrix([v.k, 0, 0, v.k, v.x, v.y]);
   function Lm(i) {
     const a = C.L[i], s = sides[i], cx = s.w / 2, cy = s.h / 2;
@@ -169,12 +181,18 @@
       const pane = mk('div', 'cmpPane'); pane.dataset.p = p; pane.tabIndex = -1;
       const lab = mk('div', 'cmpLab');
       const g = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); g.setAttribute('class', 'cmpG');
-      pane.append(lab, g); panes.push(pane); C.panes.push(pane);
+      pane.append(lab, g);
+      if (n === 2) {
+        const t = mk('div', 'cmpTools');
+        t.innerHTML = '<button type="button" data-z="0.8" title="Zoom out (−)">' + icon(RASM_ICONS['zoom-out']) + '</button><button type="button" data-z="1.25" title="Zoom in (+)">' + icon(RASM_ICONS['zoom-in']) + '</button><button type="button" data-solo></button>';
+        pane.append(t);
+      }
+      panes.push(pane); C.panes.push(pane);
     }
     if (C.mode === 'pair') { panes[0].insertBefore(sides[0].layer, panes[0].firstChild); panes[1].insertBefore(sides[1].layer, panes[1].firstChild); }
     else if (C.mode === 'overlay') panes[0].insertBefore(sides[1].layer, panes[0].firstChild), panes[0].insertBefore(sides[0].layer, panes[0].firstChild);
     else { if (!C.diff) C.diff = mk('canvas', 'diff'); panes[0].insertBefore(C.diff, panes[0].firstChild); }
-    sheets.replaceChildren(...panes);
+    sheets.replaceChildren(...panes); soloUI();
     $('#opacityLabel').hidden = C.mode !== 'overlay';
     $('#cmpLegend').hidden = C.mode !== 'diff';
     $('#cmpSyncL').title = T(C.mode === 'pair' ? 'Pan, zoom and page changes move both drawings together' : 'Page changes move both drawings together');
@@ -191,6 +209,21 @@
       else if (C.mode === 'overlay') { lab.innerHTML = '<span class="cmpTag t0"></span> + <span class="cmpTag t1"></span>'; lab.children[0].textContent = T('Original') + pg(sides[0]); lab.children[1].textContent = T('Revised') + pg(sides[1]) + ' · ' + $('#reviewOpacity').value + '%'; }
       else { lab.textContent = T('Difference'); }
     });
+  }
+  function soloUI() {
+    const one = solo();
+    sheets.classList.toggle('solo', one !== null); sheets.classList.toggle('free', !C.sync);
+    C.panes.forEach((pane, p) => {
+      pane.hidden = one !== null && one !== p;
+      const b = pane.querySelector('[data-solo]'); if (!b) return;
+      b.innerHTML = icon(one === null ? EXPAND : SHRINK); b.setAttribute('aria-pressed', String(one !== null));
+      b.title = T(one === null ? 'Show only this drawing, larger' : 'Show both drawings'); b.setAttribute('aria-label', b.title);
+    });
+  }
+  function setSolo(p) {
+    if (C.pick) return; // the two-point alignment needs both drawings
+    C.solo = p; soloUI();
+    if (C.fitted) fit(); else place();
   }
   function opacity() { sides[1].layer.style.opacity = C.mode === 'overlay' ? $('#reviewOpacity').valueAsNumber / 100 : ''; }
   function dropDetail(s) { s.dtask?.cancel(); s.dtask = null; s.detail?.remove(); s.detail = null; }
@@ -214,7 +247,7 @@
       s.base.style.transform = Mside(s, paneOf(s)).scale(1 / s.b).toString();
     }
     if (C.mode === 'diff' && C.diff && C.diffBox) { const d = C.diffBox; C.diff.style.transform = Vm(viewOf(0)).scale(1 / d.r).translate(d.x0, d.y0).scale(1 / d.k).toString(); }
-    const k = (C.mode === 'pair' && !C.sync ? views[0] : viewOf(0)).k;
+    const k = viewOf(main()).k;
     $('#cmpZv').textContent = Math.round(k * 100 / (96 / 72)) + '%';
     drawGuides(); scheduleDetail();
   }
@@ -225,7 +258,7 @@
     const n = C.mode === 'pair' && !C.sync ? 2 : 1;
     for (let p = 0; p < n; p++) {
       const b = n === 2 ? unionBox([sides[p]]) : unionBox(sides);
-      const pane = C.panes[p]; if (!b || !pane) continue;
+      const pane = C.panes[n === 2 ? p : main()]; if (!b || !pane) continue;
       const W = pane.clientWidth, H = pane.clientHeight; if (!W || !H) continue;
       const v = views[p];
       v.k = Math.max(0.01, C.fit === 'w' ? (W - 16) / b.w : Math.min((W - 16) / b.w, (H - 16) / b.h));
@@ -260,7 +293,7 @@
       s.task = task; renders.add(task);
       try { await task.promise; } finally { renders.delete(task); if (s.task === task) s.task = null; }
       if (v !== s.rev) return;
-      s.pg = pg; s.last = s.page.valueAsNumber;
+      s.pg = pg; s.last = s.page.valueAsNumber; pagesUI();
       if (sides.every(x => x.pg)) { if (/^(Choose two PDF files|Reopening the comparison…)$/.test(status.dataset.k || '')) say(''); }
       labels();
       if (C.fitted) fit(); else place();
@@ -269,6 +302,24 @@
       if (v === s.rev && !/cancel/i.test(String(e?.name) + String(e?.message))) say(String(e.message || e), true);
     }
   }
+  /* ---------- pages ---------- */
+  const wantOf = s => s.want ?? s.last;
+  function pagesUI() {
+    const list = C.sync || C.mode !== 'pair' ? sides : [sides[main()]], on = sides.some(s => s.doc);
+    $('#cmpPgs').textContent = on ? list.map(s => (s.doc ? s.page.value + '/' + s.n : '–')).join(' · ') : '';
+    $('#cmpPrev').disabled = !canStep(-1); $('#cmpNext').disabled = !canStep(1);
+  }
+  const stepSides = () => (C.sync ? sides : [sides[main()]]).filter(s => s.doc);
+  const canStep = d => stepSides().some(s => wantOf(s) + d >= 1 && wantOf(s) + d <= s.n);
+  /* `want` is the page a drawing would be on if it had that many: when one file is shorter it
+     waits on its last page, and turning back keeps the same pairs of pages */
+  function showPage(s, want) {
+    s.want = want;
+    const n = Math.min(s.n, Math.max(1, want));
+    if (n !== +s.page.value || !s.pg) { s.page.value = n; drawSide(s); }
+  }
+  function step(d) { if (!canStep(d)) return; for (const s of stepSides()) showPage(s, wantOf(s) + d); pagesUI(); }
+
   function say(k, raw) { status.dataset.k = raw ? '' : k; status.textContent = raw ? k : T(k); }
   function scheduleDetail() {
     ++detailRev; for (const s of sides) dropDetail(s);
@@ -404,6 +455,7 @@
     if (!sides.every(s => s.pg)) { say('Choose two PDF files'); return; }
     const m = tgt(); if (C.L[m].lock) { say(NAMES[m] + ' is locked: it cannot be moved until you unlock it under Align'); return; }
     C.pickFrom = C.mode;
+    if (C.solo !== null) setSolo(null);
     if (C.mode !== 'pair') setMode('pair');
     C.pick = { P: [], Q: [], m }; pickSay(0);
     drawGuides();
@@ -433,8 +485,13 @@
 
   /* ---------- pointer: pan, move a layer, guide handles, point picking ---------- */
   sheets.addEventListener('pointerdown', e => {
-    const pane = e.target.closest('.cmpPane'); if (!pane || e.button > 0) return;
+    const pane = e.target.closest('.cmpPane'); if (!pane || e.button > 1 || e.target.closest('.cmpTools')) return;
     const p = +pane.dataset.p, pt = local(pane, e);
+    touch(p);
+    if (e.button === 1) { // the wheel button always moves the view, also while a layer is selected
+      C.drag = { kind: 'pan', p, x: e.clientX, y: e.clientY };
+      pane.setPointerCapture?.(e.pointerId); pane.classList.add('drag'); e.preventDefault(); return;
+    }
     if (C.pick) { pickAt(C.mode === 'pair' ? p : -1, pt); e.preventDefault(); return; }
     const h = e.target.closest('[data-h]');
     if (h && !G.lock) { const i = +h.dataset.g; G.sel = i; C.drag = { kind: h.dataset.h, i, p }; }
@@ -464,10 +521,21 @@
   });
   const up = () => { if (C.drag) { C.panes.forEach(p => p.classList.remove('drag')); C.drag = null; } };
   sheets.addEventListener('pointerup', up); sheets.addEventListener('pointercancel', up);
+  const touch = p => { if (C.act !== p) { C.act = p; place(); pagesUI(); } };
+  sheets.addEventListener('click', e => {
+    const b = e.target.closest('.cmpTools button'); if (!b) return;
+    const p = +b.closest('.cmpPane').dataset.p; touch(p);
+    if (b.dataset.z) zoomAt(+b.dataset.z, p); else setSolo(C.solo === null ? p : null);
+  });
+  /* double click: closer at that point, and back to the whole page when already closer */
+  sheets.addEventListener('dblclick', e => {
+    const pane = e.target.closest('.cmpPane'); if (!pane || C.pick || e.target.closest('.cmpTools,[data-h]')) return;
+    if (C.fitted) zoomAt(2.5, +pane.dataset.p, local(pane, e)); else fit('p');
+  });
   /* wheel / touchpad pinch (ctrl+wheel) zoom the common view only; never a layer */
   sheets.addEventListener('wheel', e => {
     const pane = e.target.closest('.cmpPane'); if (!pane) return;
-    e.preventDefault();
+    e.preventDefault(); touch(+pane.dataset.p);
     if (!e.ctrlKey && !e.metaKey && e.deltaMode === 0 && Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.5) { // two-finger sideways swipe pans
       const v = viewOf(+pane.dataset.p); v.x -= e.deltaX; C.fitted = false; place(); return;
     }
@@ -477,22 +545,32 @@
 
   /* ---------- keyboard ---------- */
   dialog.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !menu.hidden) { closeMenu(true); e.preventDefault(); return; }
     if (e.key === 'Escape' && C.pick) { pickEnd(); say(''); e.preventDefault(); return; }
+    if (e.key === 'Escape' && C.full) { setFullCmp(false); e.preventDefault(); return; }
+    if (e.key === 'F11') { setFullCmp(!C.full); e.preventDefault(); return; }
+    if (!menu.hidden) return;
     if (e.target.closest('input,select,textarea') || e.ctrlKey || e.altKey || e.metaKey) return;
     const layerKeys = !alignP.hidden || (C.mode !== 'pair' && C.layer !== 'both');
-    if (e.key === '+' || e.key === '=') zoomAt(1.25, 0);
-    else if (e.key === '-') zoomAt(0.8, 0);
+    if (e.key === '+' || e.key === '=') zoomAt(1.25, main());
+    else if (e.key === '-') zoomAt(0.8, main());
+    else if (e.key === 'PageDown') step(1);
+    else if (e.key === 'PageUp') step(-1);
     else if (e.key === '0') fit('p');
     else if (layerKeys && /^Arrow/.test(e.key) && !e.target.closest('#cmpLayers')) {
       const s = e.shiftKey ? 10 : 1, k = e.key, i = tgt(), a = C.L[i];
       setLayer(i, { dx: a.dx + (k === 'ArrowLeft' ? -s : k === 'ArrowRight' ? s : 0), dy: a.dy + (k === 'ArrowUp' ? -s : k === 'ArrowDown' ? s : 0) }, 'manual');
     } else if (layerKeys && (e.key === '[' || e.key === ']')) setLayer(tgt(), { rot: C.L[tgt()].rot + (e.key === '[' ? -0.1 : 0.1) }, 'manual');
-    else return;
+    else if (/^Arrow/.test(e.key) && !e.target.closest('#cmpLayers')) { // no layer selected: the arrows move the view
+      const v = viewOf(main()), s = e.shiftKey ? 240 : 60, k = e.key;
+      v.x += k === 'ArrowLeft' ? s : k === 'ArrowRight' ? -s : 0; v.y += k === 'ArrowUp' ? s : k === 'ArrowDown' ? -s : 0;
+      C.fitted = false; place();
+    } else return;
     e.preventDefault();
   });
 
   /* ---------- controls ---------- */
-  function setMode(m) { C.mode = m; if (!C.pickFrom) C.pick = null; layout(); }
+  function setMode(m) { C.mode = m; if (!C.pickFrom) C.pick = null; layout(); pagesUI(); }
   $('#compareMode').onchange = () => { if (C.pick) pickEnd(); setMode($('#compareMode').value); };
   function setLayerSel(l) { C.layer = l; layerUI(); }
   $('#cmpLayers').onclick = e => { const b = e.target.closest('button[data-l]'); if (b) setLayerSel(b.dataset.l); };
@@ -504,12 +582,60 @@
     setLayerSel(order[(n + (rtl ? -d : d) + 3) % 3]); $('#cmpLayers button.on')?.focus();
   };
   $('#reviewOpacity').oninput = () => { opacity(); labels(); };
-  $('#cmpIn').onclick = () => zoomAt(1.25, 0);
-  $('#cmpOut').onclick = () => zoomAt(0.8, 0);
+  $('#cmpIn').onclick = () => zoomAt(1.25, main());
+  $('#cmpOut').onclick = () => zoomAt(0.8, main());
+  $('#cmpPrev').onclick = () => step(-1);
+  $('#cmpNext').onclick = () => step(1);
+  $('#cmpZv').onclick = () => openMenu($('#cmpZv'), [
+    ...[25, 50, 75, 100, 150, 200, 400, 800].map(z => ({ t: z + '%', on: $('#cmpZv').textContent === z + '%', do: () => zoomAt(z / 75 / viewOf(main()).k, main()) })),
+    { t: T('Fit page'), do: () => fit('p') }, { t: T('Fit width'), do: () => fit('w') }], T('Zoom level'));
+
+  /* ---------- a small menu inside the dialog (open files, zoom levels) ---------- */
+  const menu = mk('div'); menu.id = 'cmpMenu'; menu.hidden = true; menu.setAttribute('role', 'menu'); dialog.append(menu);
+  let menuBtn = null;
+  function closeMenu(focus) { if (menu.hidden) return; menu.hidden = true; menuBtn?.setAttribute('aria-expanded', 'false'); if (focus) menuBtn?.focus(); menuBtn = null; }
+  function openMenu(btn, items, label, note) {
+    const again = menuBtn === btn; closeMenu(); if (again) return;
+    menu.replaceChildren(...items.map(it => {
+      const b = mk('button'); b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(!!it.on)); b.tabIndex = -1;
+      const n = mk('span', 'n'); n.textContent = it.t; n.dir = 'auto'; b.append(n);
+      if (it.tag) { const g = mk('span', 'g'); g.textContent = it.tag; b.append(g); }
+      if (it.sub) { const u = mk('small'); u.textContent = it.sub; u.dir = 'ltr'; b.append(u); b.title = it.sub; }
+      b.onclick = () => { closeMenu(true); it.do(); };
+      return b;
+    }));
+    if (note) { const p = mk('p'); p.textContent = note; menu.append(p); }
+    menu.setAttribute('aria-label', label); menu.hidden = false; menuBtn = btn; btn.setAttribute('aria-expanded', 'true');
+    const r = btn.getBoundingClientRect(), rtl = getComputedStyle(dialog).direction === 'rtl';
+    menu.style.maxHeight = Math.max(120, innerHeight - r.bottom - 12) + 'px';
+    menu.style.top = r.bottom + 4 + 'px';
+    menu.style.left = Math.max(6, Math.min(rtl ? r.right - menu.offsetWidth : r.left, innerWidth - menu.offsetWidth - 6)) + 'px';
+    (menu.querySelector('[aria-checked=true]') || menu.firstElementChild)?.focus();
+  }
+  menu.onkeydown = e => {
+    const l = [...menu.querySelectorAll('button')], i = l.indexOf(document.activeElement), k = e.key;
+    if (k === 'Tab') { closeMenu(true); e.preventDefault(); return; }
+    const n = k === 'ArrowDown' ? i + 1 : k === 'ArrowUp' ? i - 1 : k === 'Home' ? 0 : k === 'End' ? l.length - 1 : null;
+    if (n === null) return; e.preventDefault(); l[(n + l.length) % l.length].focus();
+  };
+  dialog.addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && !menuBtn?.contains(e.target)) closeMenu(); }, true);
+  addEventListener('resize', () => closeMenu());
+
+  /* ---------- full screen: the comparison takes the whole screen, only the toolbar stays ---------- */
+  function setFullCmp(on) {
+    if (C.full === on) return;
+    C.full = on; closeMenu(); dialog.classList.toggle('cmpFs', on);
+    const b = $('#cmpFull'); b.setAttribute('aria-pressed', String(on));
+    b.innerHTML = icon(on ? SHRINK : EXPAND) + '<span></span>'; b.lastChild.textContent = T(on ? 'Exit full screen' : 'Full screen');
+    /* the window itself, unless the app was already in full screen (F11) before the comparison */
+    const w = !FS && window.__TAURI__?.window?.getCurrentWindow?.();
+    if (w) Promise.resolve(w.setFullscreen(on)).catch(e => diag('compare-full', { err: String(e).slice(0, 80) }));
+  }
+  $('#cmpFull').onclick = () => setFullCmp(!C.full);
   $('#cmpFitP').onclick = () => fit('p');
   $('#cmpFitW').onclick = () => fit('w');
   $('#cmpReset').onclick = () => fit('p');
-  $('#cmpSync').onchange = () => { C.sync = $('#cmpSync').checked; if (!C.sync) views[1] = { ...views[0] }; if (C.fitted) fit(); else place(); };
+  $('#cmpSync').onchange = () => { C.sync = $('#cmpSync').checked; if (!C.sync) views[1] = { ...views[0] }; else if (C.act === 1 || C.solo === 1) views[0] = { ...views[1] }; soloUI(); pagesUI(); if (C.fitted) fit(); else place(); };
   /* RC2 handoff: one settings panel open at a time, so the drawings keep most of the window */
   const toggle = (b, panel) => {
     const open = panel.hidden;
@@ -577,12 +703,12 @@
       desc.hash = h;
     }
     try {
-      const doc = await pj().getDocument({ data: bytes }).promise;
+      const doc = await pj().getDocument({ data: bytes, password: desc.pwd }).promise;
       if (version !== s.version) { kill(doc); return; }
       s.doc = doc; s.n = doc.numPages; s.page.max = doc.numPages; s.page.disabled = false;
       const want = Math.max(1, Math.floor(opt.page || 1)), pg = Math.min(want, doc.numPages);
       if (want > doc.numPages) say(NAMES[s.i] + ': page ' + want + ' no longer exists; showing the last page.');
-      s.page.value = pg; s.last = pg;
+      s.page.value = pg; s.last = pg; s.want = pg;
       s.st = 'ok';
       if (sides.every(x => x.st === 'ok')) C.filesOpen = false; // both chosen: the choices fold away
       renderFiles();
@@ -606,12 +732,10 @@
   for (const s of sides) {
     s.page.onchange = () => {
       if (!s.page.checkValidity() || !s.page.value) { say('Check the page number'); return; }
-      const delta = s.page.valueAsNumber - s.last, o = sides[1 - s.i];
-      drawSide(s);
-      if (C.sync && delta && o.doc) {
-        const n = Math.min(o.doc.numPages, Math.max(1, (o.last || 1) + delta));
-        if (n !== +o.page.value) { o.page.value = n; drawSide(o); }
-      }
+      const delta = s.page.valueAsNumber - wantOf(s), o = sides[1 - s.i];
+      s.want = s.page.valueAsNumber; drawSide(s);
+      if (C.sync && delta && o.doc) showPage(o, wantOf(o) + delta);
+      pagesUI();
     };
     /* a cancelled chooser changes nothing; the same file chosen again is loaded again */
     s.file.onchange = () => { const f = s.file.files[0]; if (f) setSource(s, { kind: 'file', file: f, name: f.name }); };
@@ -624,15 +748,34 @@
     }
     s.file.value = ''; s.file.click();
   }
+  /* a file open in Rasm, as it is there now (page changes included), whether its tab is the one
+     on screen or another. The bytes are taken once, so closing the tab does not end the comparison */
+  async function tabBytes(t) {
+    const n = t.snap;
+    if (n?.rb) return n.rb;
+    return srcBytes(n?.wp ? { _path: n.wp } : t.f);
+  }
+  function useOpen(s, t) {
+    const cur = !t || t === curTab;
+    if (cur && !V.doc) return;
+    const snap = (cur ? workBytes() : tabBytes(t)).then(x => x.slice());
+    snap.catch(() => {});
+    setSource(s, { kind: 'open', key: t?.k, name: (cur ? V.src?.name : t.name) || '', pwd: (cur ? V.pwd : t.snap?.pwd) || undefined, snap });
+  }
+  function openFilesMenu(s, btn) {
+    const other = sides[1 - s.i];
+    openMenu(btn, TABS.map(t => ({
+      t: t.name, sub: t.f._path || '', on: s.desc?.kind === 'open' && s.desc.key === t.k,
+      tag: other.desc?.kind === 'open' && other.desc.key === t.k ? T(NAMES[other.i]) : t === curTab ? T('On screen') : '',
+      do: () => useOpen(s, t),
+    })), T('Files open in Rasm'), TABS.some(tabDirty) ? T('Markup that is not saved yet does not appear in the comparison.') : '');
+  }
   files.addEventListener('click', e => {
     const b = e.target.closest('button[data-side]'); if (!b) return;
     const s = sides[+b.dataset.side];
     if (b.classList.contains('cmpPick')) choose(s);
     else if (b.classList.contains('cmpUse')) {
-      if (!V.doc) return;
-      const snap = workBytes().then(x => x.slice());
-      snap.catch(() => {});
-      setSource(s, { kind: 'open', name: V.src?.name || '', snap });
+      if (TABS.length > 1) openFilesMenu(s, b); else useOpen(s, curTab);
     }
     else if (b.classList.contains('cmpRetry') && s.desc) setSource(s, s.desc, { page: +s.page.value || 1, resume: true });
     else if (b.classList.contains('cmpAccept') && s.desc) setSource(s, s.desc, { page: +s.page.value || 1, resume: true, accept: true });
@@ -646,10 +789,10 @@
     }
     C.gen++;
     for (const s of sides) { release(s); s.desc = null; s.st = 'empty'; s.name = ''; s.err = ''; s.n = 0; s.page.value = 1; s.file.value = ''; }
-    C.L = [lay(), lay()]; C.how = 'none'; C.layer = 'both'; C.pick = null; C.pickFrom = null; C.drag = null; C.fitted = true; C.filesOpen = true;
+    C.L = [lay(), lay()]; C.how = 'none'; C.layer = 'both'; C.pick = null; C.pickFrom = null; C.drag = null; C.fitted = true; C.filesOpen = true; C.solo = null; C.act = 0;
     G.g = [null, null]; G.sel = 0;
     views[0] = { k: 1, x: 0, y: 0 }; views[1] = { k: 1, x: 0, y: 0 };
-    layout(); renderFiles(); say('Choose two PDF files');
+    layout(); renderFiles(); pagesUI(); say('Choose two PDF files');
     files.querySelector('.cmpPick')?.focus();
   }
   $('#cmpNew').onclick = newComparison;
@@ -657,7 +800,7 @@
 
   $('#openCompare').onclick = () => {
     /* comparing is viewing: allowed after the trial ends (read-only mode) */
-    dialog.showModal(); layout(); renderFiles();
+    dialog.showModal(); layout(); renderFiles(); pagesUI();
     const chosen = sides.filter(s => s.desc);
     if (!chosen.length) { say('Choose two PDF files'); return; }
     /* same app session: resume what was chosen, on the same pages, with the same view and setup */
@@ -666,6 +809,7 @@
   };
   $('#closeCompare').onclick = () => dialog.close();
   dialog.onclose = () => {
+    closeMenu(); setFullCmp(false);
     C.gen++; ++detailRev; clearTimeout(detailT); clearTimeout(diffT);
     for (const task of renders) task.cancel(); // each running render cancelled exactly once
     renders.clear();
@@ -675,7 +819,7 @@
     C.drag = null;
   };
   sides.forEach(s => (s.page.disabled = true));
-  renderFiles(); alignInputs();
+  renderFiles(); alignInputs(); pagesUI();
 
   const add = {
     'Original': 'الأصلي', 'Revised': 'المعدَّل', 'Difference': 'الفرق', 'page': 'صفحة', 'Sync': 'مزامنة', 'Align': 'محاذاة', 'Guide': 'المحور',
@@ -718,6 +862,14 @@
     'Cancel': 'إلغاء', 'moves': 'يتحرك', 'stays': 'ثابت', 'no offset': 'بلا إزاحة',
   };
   for (const k in add2) if (!(k in AR)) AR[k] = add2[k];
+  const add3 = {
+    'Choose from open files': 'اختيار من الملفات المفتوحة', 'Files open in Rasm': 'الملفات المفتوحة في رسم', 'On screen': 'المعروض الآن',
+    'Markup that is not saved yet does not appear in the comparison.': 'العلامات التي لم تُحفظ بعد لا تظهر في المقارنة.',
+    'Full screen': 'ملء الشاشة', 'Exit full screen': 'إنهاء ملء الشاشة', 'Zoom level': 'نسبة التكبير', 'Choose a zoom level': 'اختيار نسبة التكبير', 'Fit page': 'ملاءمة الصفحة',
+    'Previous page (Page Up)': 'الصفحة السابقة (Page Up)', 'Next page (Page Down)': 'الصفحة التالية (Page Down)',
+    'Show only this drawing, larger': 'عرض هذا المخطط وحده مكبَّرًا', 'Show both drawings': 'عرض المخططين معًا',
+  };
+  for (const k in add3) if (!(k in AR)) AR[k] = add3[k];
   /* per-side page messages built at run time */
   ARP.push([/^(Original|Revised): page (\d+) no longer exists; showing the last page\.$/, (m, s, n) => (s === 'Original' ? 'الأصلي' : 'المعدَّل') + ': الصفحة ' + n + ' لم تعد موجودة، فعُرضت الصفحة الأخيرة.']);
 })();

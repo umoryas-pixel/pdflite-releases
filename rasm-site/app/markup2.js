@@ -16,6 +16,7 @@
 
 SH.polyline = ['Polyline', RASM_ICONS.polyline];
 SH.polygon = ['Polygon', RASM_ICONS.polygon];
+SH.cloud = ['Cloud', RASM_ICONS.cloud];
 Object.assign(MKT, { poly: 'Polyline', meas: 'Measurement' });
 const POLY_TOOLS = ['polyline', 'polygon'];
 const M2 = { draft: null, op: null, clip: 0 };
@@ -26,6 +27,7 @@ const safeC = c => /^#[0-9a-f]{3,8}$/i.test(c || '') ? c : '#222';
 /* ---------- drawing on screen (and in exports, which draw the same SVG) ---------- */
 function shapeSvgPath(a, ph) {
   const Y = y => f(ph - y);
+  if (a.cloud && isClosed(a)) return RasmAnnots.cloudCurve(a, UN(a.p)).map((s, i) => i ? 'C' + s.map(p => f(p[0]) + ' ' + Y(p[1])).join(' ') : 'M' + f(s[0]) + ' ' + Y(s[1])).join('') + 'Z';
   if (a.type === 'rect') { const r = a.r; return 'M' + f(r[0]) + ' ' + Y(r[1]) + 'H' + f(r[2]) + 'V' + Y(r[3]) + 'H' + f(r[0]) + 'Z'; }
   if (a.type === 'ellipse') {
     const r = a.r, cx = (r[0] + r[2]) / 2, cy = ph - (r[1] + r[3]) / 2, rx = (r[2] - r[0]) / 2, ry = (r[3] - r[1]) / 2;
@@ -76,7 +78,7 @@ function measLenEl(a, ph) {
   annEl = function (a, ph) {
     let inner = null;
     if (a.type === 'poly' && a.pts && a.pts.length) inner = filledEl(a, ph);
-    else if ((a.type === 'rect' || a.type === 'ellipse') && (a.fill || a.hatch || a.dash)) inner = filledEl(a, ph);
+    else if ((a.type === 'rect' || a.type === 'ellipse') && (a.fill || a.hatch || a.dash || a.cloud)) inner = filledEl(a, ph);
     else if (a.type === 'meas' && a.kind === 'len' && a.pts && a.pts.length === 2 && (a.ends || a.ls)) inner = measLenEl(a, ph);
     else if ((a.type === 'line' || a.type === 'arrow') && a.dash) {
       const w = a.w || 1.5 * UN(a.p);
@@ -86,7 +88,7 @@ function measLenEl(a, ph) {
     return a.id > 0 ? '<g data-id="' + a.id + '">' + inner + '</g>' : '<g>' + inner + '</g>';
   };
   const _bbox = bboxOf;
-  bboxOf = function (a) { if (a.type === 'poly' && a.pts && a.pts.length) { const b = shapeBoxOf(a), pad = (a.w || 1) / 2 + 2 * UN(a.p); return [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad]; } return _bbox(a); };
+  bboxOf = function (a) { if (a.type === 'poly' && a.pts && a.pts.length) { const b = shapeBoxOf(a), pad = (a.w || 1) / 2 + 2 * UN(a.p) + (a.cloud && isClosed(a) ? RasmAnnots.cloudOut(a, UN(a.p)) : 0); return [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad]; } return _bbox(a); };
   const _inner = annInner;
   annInner = function (n, exp) {
     let o = _inner(n, exp); if (exp) return o;
@@ -201,6 +203,92 @@ document.addEventListener('mousedown', e => {
   if (V.tool === 'crop' && V._crop && !e.target.closest('#pop')) { const c = V._crop; V._crop = null; setTool('select'); paintAnn(c.n); }
 }, true);
 
+/* ---------- turning a mark into another shape ---------- */
+const shapeKind = a => a.cloud ? 'cloud' : a.type === 'poly' ? (a.closed ? 'polygon' : 'polyline') : a.type;
+/* what a mark can become; a pen stroke becomes the shape around it */
+function turnKinds(a) {
+  if (a.rects) return ['hl', 'ul', 'st'];
+  if (a.type === 'line' || a.type === 'arrow') return ['line', 'arrow'];
+  if (isClosed(a) || a.type === 'poly' && a.pts.length > 2) return ['rect', 'cloud', 'ellipse', 'polygon'].concat(a.type === 'poly' ? ['polyline'] : []);
+  if (a.type === 'pen' && a.pts.length > 2) return ['rect', 'cloud', 'ellipse'];
+  return [];
+}
+/* the same mark (id, colour, weight, dash, fill, place) with another outline */
+function turned(a, k) {
+  if (a.rects) { const b = { ...a, type: k }; if (k !== 'hl') delete b.o; return b; }
+  if (k === 'line' || k === 'arrow') return { ...a, type: k };
+  const { r, pts, closed, cloud, ...b } = a, box = r || shapeBoxOf(a);
+  const own = a.type === 'poly' ? pts : null; // a polygon keeps its corners as a cloud and back
+  if (k === 'rect' || k === 'ellipse') return { ...b, type: k, r: box.slice() };
+  if (k === 'cloud') return own ? { ...b, type: 'poly', pts: own, closed: true, cloud: true } : { ...b, type: 'rect', cloud: true, r: box.slice() };
+  if (k === 'polyline') return { ...b, type: 'poly', pts: own, closed: false };
+  const cx = (box[0] + box[2]) / 2, cy = (box[1] + box[3]) / 2;
+  return { ...b, type: 'poly', closed: true, pts: own || (a.type === 'ellipse'
+    ? Array.from({ length: 12 }, (_, i) => { const t = i * Math.PI / 6; return [cx + Math.cos(t) * (box[2] - cx), cy + Math.sin(t) * (box[3] - cy)]; })
+    : [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]]) };
+}
+function turnInto(a, k) {
+  const i = V.ann.indexOf(a); if (i < 0 || shapeKind(a) === k || !turnKinds(a).includes(k)) return;
+  pushUndo(); V.ann[i] = turned(a, k); changed(a.p); propSync();
+}
+
+/* ---------- right-click menu: what fits the place that was clicked ---------- */
+/* the inside of an unfilled shape is not a place to grab, but a right click there means the shape:
+   the smallest one around the point, unless text is selected or the shape covers most of the page */
+function markAround(n, p) {
+  if (V.sel && V.sel.n === n) return null;
+  const area = b => (b[2] - b[0]) * (b[3] - b[1]), max = pageW(n) * pageH(n) * 0.4;
+  const l = V.ann.filter(a => a.p === n && (isClosed(a) || a.type === 'pen')).map(a => [a.id, bboxOf(a)])
+    .filter(([, b]) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3] && area(b) < max).sort((x, y) => area(x[1]) - area(y[1]));
+  return l.length ? l[0][0] : null;
+}
+/* while a shape is being drawn: how to end it */
+function drawMenu(item) {
+  const D = M2.draft; if (!D || D.doc !== V.doc) return false;
+  const live = fn => () => { if (M2.draft === D) fn(); };
+  if (D.pts.length > 1) item('finish', 'Finish shape', 'إنهاء الشكل', live(() => polyFinish(false)));
+  if (D.pts.length > 2 && !D.closed) item('close', 'Close shape', 'إغلاق الشكل', live(() => polyFinish(true)));
+  if (D.pts.length > 1) item('back', 'Take back the last point', 'حذف النقطة الأخيرة', live(() => { D.pts.pop(); paintAnn(D.n); }));
+  item('cancel', 'Cancel the shape', 'إلغاء الشكل', live(polyCancel));
+  return true;
+}
+const markCopy = a => { const { id, ts, ...b } = JSON.parse(JSON.stringify(a)); return b; };
+function markAdd(b) { const a = addAnn(b); if (V.tool !== 'select') setTool('select'); selectAnn(a.id); return a; }
+function markMenu(item, row, n, a, ok) {
+  const cur = () => ok() ? V.ann.find(x => x.id === a.id) : null, on = fn => () => { const x = cur(); if (x) fn(x); };
+  const AR_K = { rect: 'مستطيل', cloud: 'سحابة', ellipse: 'دائرة / قطع ناقص', polygon: 'مضلع', polyline: 'خط متعدد', line: 'خط', arrow: 'سهم', hl: 'تظليل', ul: 'تسطير', st: 'شطب' };
+  const kinds = turnKinds(a), now = shapeKind(a);
+  if (kinds.length) row('turn', 'Turn into', 'تحويل إلى', kinds.map(k => ({ k, en: k === 'ellipse' ? 'Circle / ellipse' : (SH[k] || TM[k])[0], ar: AR_K[k], icon: (SH[k] || TM[k])[1], on: k === now, fn: on(x => turnInto(x, k)) })));
+  if (a.type !== 'img' && a.type !== 'redact' && a.type !== 'tedit') row('col', 'Colour', 'اللون', PAL.map(c => ({ k: c, en: c, ar: c, on: a.c === c, fn: on(() => setColor(c)) })));
+  if (isClosed(a)) item('fill', a.fill ? 'Remove fill' : 'Fill with colour', a.fill ? 'إزالة التعبئة' : 'تعبئة باللون', on(x => setProp('fill', x.fill ? null : x.c)));
+  if (a.type !== 'tedit' && a.type !== 'redact') {
+    item('dup', 'Duplicate', 'تكرار', on(x => { const d = 14 * UN(n); markAdd(markCopy(moveAnn(x, d, -d))); }));
+    item('copymark', 'Copy mark', 'نسخ العلامة', () => { M2.mark = markCopy(a); toast('Mark copied. Right-click where it goes and choose Paste mark here.', 3500); });
+  }
+  if (V.ann.some(x => x.p === n && x.id !== a.id)) {
+    const to = front => on(x => { pushUndo(); V.ann = V.ann.filter(y => y !== x); if (front) V.ann.push(x); else V.ann.unshift(x); changed(n); });
+    item('front', 'Bring to front', 'إحضار إلى الأمام', to(true)); item('behind', 'Send to back', 'إرسال إلى الخلف', to(false));
+  }
+}
+function pageMarkMenu(item, n, pos) {
+  if (V.tool !== 'select') item('seltool', 'Stop drawing (Select tool)', 'إنهاء الرسم (أداة التحديد)', () => setTool('select'));
+  if (M2.mark) item('pastemark', 'Paste mark here', 'لصق العلامة هنا', () => {
+    const a = { ...JSON.parse(JSON.stringify(M2.mark)), p: n }, b = bboxOf({ ...a, id: -1 });
+    markAdd({ ...moveAnn(a, pos[0] - (b[0] + b[2]) / 2, pos[1] - (b[1] + b[3]) / 2), p: n });
+  });
+  item('cloudhere', 'Draw a cloud', 'رسم سحابة', () => setTool('cloud'));
+  item('rot', 'Rotate this page', 'تدوير هذه الصفحة', () => { goTo(n); pageMenuAct('rr', n); });
+}
+/* one order for every source of items (this file, app.js, the quick actions), with lines between groups */
+const MENU_GROUPS = [['finish', 'close', 'back', 'cancel'], ['seltool'], ['copy', 'highlight', 'underline', 'strike', 'lookup', 'convert', 'inspect', 'url', 'openlink'],
+  ['edit', 'turn', 'col', 'fill'], ['dup', 'copymark', 'pin-note', 'front', 'behind'], ['pastemark', 'new', 'cloudhere'], ['sel', 'all', 'smart', 'pin'], ['find', 'ocr', 'rot'], ['share', 'actions'], ['delete']];
+function menuGroups(m) {
+  const of = k => { const i = MENU_GROUPS.findIndex(g => g.includes(k)); return i < 0 ? MENU_GROUPS.length - 1.5 : i + MENU_GROUPS[i].indexOf(k) / 100; };
+  const l = [...m.children].map((e, i) => [of(e.dataset.a), i, e]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  m.replaceChildren(); let last = null;
+  for (const [g, , e] of l) { const q = Math.floor(g); if (last !== null && q !== last) { const h = document.createElement('hr'); h.setAttribute('role', 'separator'); m.appendChild(h); } last = q; m.appendChild(e); }
+}
+
 /* ---------- properties of the selected mark (only what applies to it) ---------- */
 function setProp(k, v) {
   const idx = V.ann.findIndex(x => x.id === V.selId); if (idx < 0) return;
@@ -214,6 +302,7 @@ function propBar() {
   p.addEventListener('mousedown', e => e.stopPropagation());
   p.addEventListener('change', e => {
     const t = e.target, k = t.dataset.p; if (!k) return;
+    if (k === 'turn') { turnInto(V.ann.find(x => x.id === V.selId), t.value); return; }
     if (k === 'fillmode') { const m = t.value; const a = V.ann.find(x => x.id === V.selId); if (!a) return;
       pushUndo(); const idx = V.ann.indexOf(a), b = { ...a }; delete b.fill; delete b.hatch;
       if (m === 'solid' || m === 'both') b.fill = a.fill || a.c || '#2563eb';
@@ -244,7 +333,8 @@ function propSync() {
   const kinds = ['rect', 'ellipse', 'poly', 'line', 'arrow', 'meas', 'text', 'callout', 'hl', 'ul', 'st'];
   if (!a || !kinds.includes(a.type) || PHONE) { p.hidden = true; return; }
   const sel = (k, opts, v) => '<select data-p="' + k + '">' + opts.map(([val, lab]) => '<option value="' + val + '"' + (val === v ? ' selected' : '') + '>' + lab + '</option>').join('') + '</select>';
-  let h = '<b class="pbt">' + (a.type === 'poly' ? (a.closed ? 'Polygon' : 'Polyline') : (MKT[a.type] || a.type)) + '</b>';
+  let h = '<b class="pbt">' + (a.cloud ? 'Cloud' : a.type === 'poly' ? (a.closed ? 'Polygon' : 'Polyline') : (MKT[a.type] || a.type)) + '</b>';
+  const tk = turnKinds(a); if (tk.length && !a.rects) h += '<label>Shape ' + sel('turn', tk.map(k => [k, SH[k][0]]), shapeKind(a)) + '</label>';
   if (a.type === 'poly') h += '<button data-a="close" class="' + (a.closed ? 'on' : '') + '" title="Join the last point to the first">' + (a.closed ? 'Open shape' : 'Close shape') + '</button>';
   if (isClosed(a)) {
     const mode = a.fill && a.hatch ? 'both' : a.fill ? 'solid' : a.hatch ? 'hatch' : 'none';
@@ -274,6 +364,7 @@ function propSync() {
 
 (function () {
   const add = {
+    'Cloud': 'سحابة', 'Shape': 'الشكل', 'Mark copied. Right-click where it goes and choose Paste mark here.': 'نُسخت العلامة. انقر بالزر الأيمن في موضعها الجديد واختر «لصق العلامة هنا».',
     'Polyline': 'خط متعدد', 'Polygon': 'مضلع', 'Measurement': 'قياس', 'Close shape': 'إغلاق الشكل', 'Open shape': 'فتح الشكل', 'Join the last point to the first': 'وصل النقطة الأخيرة بالأولى',
     'Fill': 'التعبئة', 'None': 'بلا', 'Solid': 'مصمتة', 'Hatch': 'تهشير', 'Solid + hatch': 'مصمتة مع تهشير', 'Fill colour': 'لون التعبئة', 'Pattern': 'النمط', 'Opacity': 'الشفافية',
     'Diagonal': 'مائل', 'Diagonal (other way)': 'مائل (الاتجاه الآخر)', 'Cross-hatch': 'متقاطع', 'Horizontal': 'أفقي', 'Vertical': 'عمودي', 'Grid': 'شبكة',

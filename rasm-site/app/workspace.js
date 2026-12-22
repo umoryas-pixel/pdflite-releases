@@ -49,7 +49,7 @@ const wsT = s => s;
 const WS_GROUPS = [
   ['Navigate', ['select', 'pan']],
   ['Annotate', ['edtext', 'callout', 'hl', 'pen', 'text']],
-  ['Draw', ['polyline', 'polygon', '#bShape']],
+  ['Draw', ['polyline', 'polygon', 'cloud', '#bShape']],
   ['Review', ['#bMeas', '#bGuide', '#bStamp']],
   ['History', ['#bUndo', '#bRedo', '#bMore']],
 ];
@@ -76,6 +76,7 @@ function wsSplit(main, label, open) {
   const sh = $('#bShape');
   sh.before(wsBtn('polyline', 'polyline', 'Polyline', 'Polyline: click points, double-click or Enter to finish'));
   sh.before(wsBtn('polygon', 'polygon', 'Polygon', 'Polygon: click corners, click the first point, double-click or Enter to close'));
+  sh.before(wsBtn('cloud', 'cloud', 'Cloud', 'Cloud: drag a box, the revision cloud is drawn around it'));
   sh.title = 'Shapes: line, arrow, rectangle, ellipse';
   /* More: Redact and Sign, by name */
   const more = document.createElement('button'); more.id = 'bMore'; more.type = 'button'; more.title = 'More tools: Redact and sign';
@@ -137,23 +138,25 @@ document.addEventListener('click', e => {
   _st.apply(this, arguments);
   if (!WS.on) return;
   const sh = $('#bShape'); if (!sh) return;
-  if (['polyline', 'polygon'].includes(t)) { sh.classList.remove('on'); const k = WS.lastShape || 'rect', ic = sh.querySelector('.ic'); if (ic && SH[k]) ic.innerHTML = SH[k][1]; }
+  if (['polyline', 'polygon', 'cloud'].includes(t)) { sh.classList.remove('on'); const k = WS.lastShape || 'rect', ic = sh.querySelector('.ic'); if (ic && SH[k]) ic.innerHTML = SH[k][1]; }
   else if (SH[t]) WS.lastShape = t;
 }; }
 
 /* the strip never needs a scroll bar: when it is too long for the window, names go first
    (group names, then the less used tool names), the core tools keep theirs longest */
 /* least needed names first; Select, Polyline, Polygon, Measure and Guide keep theirs longest */
-const WS_DROP = ['#bRedo', '#bUndo', '#bMore', 'edtext', 'text', 'pen', 'callout', '#bStamp', 'pan', '#bShape', 'hl', '#bGuide', 'polygon', '#bMeas', 'polyline', 'select'];
+const WS_DROP = ['#bRedo', '#bUndo', '#bMore', 'edtext', 'text', 'pen', 'callout', '#bStamp', 'pan', '#bShape', 'cloud', 'hl', '#bGuide', 'polygon', '#bMeas', 'polyline', 'select'];
 function wsFit() {
   if (!WS.on) return;
   const mk = $('#mk'), b = document.body, q = s => s[0] === '#' ? $(s) : mk.querySelector('[data-tool="' + s + '"]');
   b.classList.remove('mk-fit1');
+  const cl = q('cloud'); cl?.classList.remove('wsHidden');
   for (const el of mk.querySelectorAll('.nolb')) el.classList.remove('nolb');
   const dock = $('#main').dataset.dock;
   if (dock === 'top' || dock === 'bottom') {
     const over = () => mk.scrollWidth > mk.clientWidth + 1;
     for (const k of WS_DROP) { if (!over()) break; const el = q(k); if (el) el.classList.add('nolb'); if (k === '#bShape' && over()) b.classList.add('mk-fit1'); }
+    if (over()) cl?.classList.add('wsHidden'); // no room even without names: Cloud is in the Shapes menu too
   }
   if (typeof dockSize === 'function') dockSize();
   wsOver();
@@ -211,12 +214,12 @@ const WS_HINT = {
   callout: 'Click the point to comment on, drag to where the box goes, then type.',
   polyline: 'Click to add points. Double-click or press Enter to finish. Backspace takes a point back.',
   polygon: 'Click to add corners. Click the first point, double-click or press Enter to close it.',
-  line: 'Drag from start to end.', arrow: 'Drag from the tail to the tip.', rect: 'Drag a box.', ellipse: 'Drag a box around the ellipse.',
+  line: 'Drag from start to end.', arrow: 'Drag from the tail to the tip.', rect: 'Drag a box.', ellipse: 'Drag a box around the ellipse.', cloud: 'Drag a box: the cloud is drawn around it. Right-click any shape to turn it into another.',
   len: 'Click two points to measure a length.', area: 'Click the corners of the area, double-click to finish.', count: 'Click each item to count it.',
   cal: 'Draw along a length you know, then enter it.',
   redact: 'Draw boxes over what to remove, then Apply. Nothing is removed until you Apply.',
 };
-const WS_NAME = { select: 'Select', pan: 'Pan', hl: 'Highlight', ul: 'Underline', st: 'Strikethrough', pen: 'Pen', text: 'Text', callout: 'Callout', edtext: 'Edit text', polyline: 'Polyline', polygon: 'Polygon', line: 'Line', arrow: 'Arrow', rect: 'Rectangle', ellipse: 'Ellipse', len: 'Measure length', area: 'Measure area', count: 'Count', cal: 'Set scale', redact: 'Redact' };
+const WS_NAME = { select: 'Select', pan: 'Pan', hl: 'Highlight', ul: 'Underline', st: 'Strikethrough', pen: 'Pen', text: 'Text', callout: 'Callout', edtext: 'Edit text', polyline: 'Polyline', polygon: 'Polygon', line: 'Line', arrow: 'Arrow', rect: 'Rectangle', ellipse: 'Ellipse', cloud: 'Cloud', len: 'Measure length', area: 'Measure area', count: 'Count', cal: 'Set scale', redact: 'Redact' };
 function wsCtxEl() {
   let c = $('#ctx'); if (c) return c;
   c = document.createElement('div'); c.id = 'ctx'; c.setAttribute('role', 'toolbar'); c.setAttribute('aria-label', 'Tool and mark properties');
@@ -251,7 +254,7 @@ function wsCtx() {
   if (V.doc && !WS.fitted) { WS.fitted = true; requestAnimationFrame(wsFit); }
   if (!V.doc) WS.fitted = false;
 }
-function wsCtxSize() { const c = $('#ctx'); $('#main').style.setProperty('--ctxh', c && !c.hidden ? c.offsetHeight + 'px' : '0px'); }
+function wsCtxSize() { const c = $('#ctx'); $('#main').style.setProperty('--ctxh', c && !c.hidden ? c.offsetHeight + 'px' : '0px'); window.mkKeep?.(); }
 if (WS.on) {
   { const _sel = selectAnn; selectAnn = function () { _sel.apply(this, arguments); wsCtx(); }; }
   { const _b = build; build = function () { _b.apply(this, arguments); wsCtx(); }; }
@@ -314,6 +317,7 @@ if (WS.on) {
     'Click two points to measure a length.': 'انقر نقطتين لقياس الطول.', 'Click the corners of the area, double-click to finish.': 'انقر زوايا المساحة، ثم انقر نقرًا مزدوجًا للإنهاء.', 'Click each item to count it.': 'انقر كل عنصر لعدّه.',
     'Draw along a length you know, then enter it.': 'ارسم على طول معروف لديك ثم أدخله.',
     'Draw boxes over what to remove, then Apply. Nothing is removed until you Apply.': 'ارسم مربعات فوق ما تريد إزالته ثم اضغط «تطبيق». لا يُزال شيء قبل التطبيق.',
+    'Cloud': 'سحابة', 'Cloud: drag a box, the revision cloud is drawn around it': 'سحابة: ارسم مربعًا فتُرسم سحابة المراجعة حوله', 'Drag a box: the cloud is drawn around it. Right-click any shape to turn it into another.': 'ارسم مربعًا فتُرسم السحابة حوله. انقر أي شكل بالزر الأيمن لتحويله إلى شكل آخر.',
     'Text size': 'حجم النص', 'Line weight': 'سماكة الخط', 'Text size (pt)': 'حجم النص (نقطة)', 'Line weight (pt)': 'سماكة الخط (نقطة)', 'Size of the selected mark': 'حجم العلامة المحددة', 'Size of new marks': 'حجم العلامات الجديدة',
     'Tool and mark properties': 'الأداة وخصائص العلامة', 'Reset to recommended layout': 'استعادة التخطيط الموصى به',
   };

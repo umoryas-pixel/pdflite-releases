@@ -85,7 +85,39 @@
     return out;
   }
   const closedShape = a => a.type === 'rect' || a.type === 'ellipse' || (a.type === 'poly' && a.closed && a.pts && a.pts.length > 2);
-  function shapePathOps(a) {
+  /* A cloud (revision cloud) is a rectangle or polygon with `cloud: true`, so a Rasm older than 1.0.12
+     still shows and keeps it as that plain shape. Its outline is a row of arcs along the edges:
+     [start point, [c1, c2, end], ...] as Bezier curves in page coordinates. The arcs of a rectangle
+     stay inside its box; those of a polygon bulge out of it by at most cloudOut(). */
+  const cloudSpan = (a, U) => {
+    const b = shapeBox(a), per = 2 * (b[2] - b[0] + b[3] - b[1]);
+    return Math.max(0.5 * U, Math.min(Math.max(20 * U, (a.w || 0) * 5), per / 12));
+  };
+  const BULGE = 0.7; // height of an arc, as a part of half its width
+  const cloudOut = (a, U) => a.r ? 0 : cloudSpan(a, U) * 0.75 * BULGE;
+  function cloudCurve(a, U) {
+    const span = cloudSpan(a, U);
+    let pts;
+    if (a.r) {
+      const r = a.r, w = r[2] - r[0], h = r[3] - r[1], e = Math.min(span / 2 * BULGE, w / 4, h / 4);
+      pts = [[r[0] + e, r[1] + e], [r[2] - e, r[1] + e], [r[2] - e, r[3] - e], [r[0] + e, r[3] - e]];
+    } else pts = a.pts;
+    const area = pts.reduce((s, p, i) => { const q = pts[(i + 1) % pts.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0), side = area >= 0 ? 1 : -1;
+    const out = [pts[0]], K = 0.5523;
+    pts.forEach((p, i) => {
+      const q = pts[(i + 1) % pts.length], len = Math.hypot(q[0] - p[0], q[1] - p[1]); if (len < 1e-6) return;
+      const n = Math.max(1, Math.round(len / span)), hx = (q[0] - p[0]) / n / 2, hy = (q[1] - p[1]) / n / 2;
+      let ox = hy * side * BULGE, oy = -hx * side * BULGE; // outward
+      if (a.r) { const o = Math.hypot(ox, oy), e = Math.min(span / 2 * BULGE, (a.r[2] - a.r[0]) / 4, (a.r[3] - a.r[1]) / 4); if (o > e) { ox *= e / o; oy *= e / o; } }
+      for (let j = 0; j < n; j++) {
+        const sx = p[0] + 2 * j * hx, sy = p[1] + 2 * j * hy, mx = sx + hx + ox, my = sy + hy + oy, ex = sx + 2 * hx, ey = sy + 2 * hy;
+        out.push([[sx + K * ox, sy + K * oy], [mx - K * hx, my - K * hy], [mx, my]], [[mx + K * hx, my + K * hy], [ex + K * ox, ey + K * oy], [ex, ey]]);
+      }
+    });
+    return out;
+  }
+  function shapePathOps(a, U) {
+    if (a.cloud && closedShape(a)) return cloudCurve(a, U).map((s, i) => i ? s.map(p => n2(p[0]) + ' ' + n2(p[1])).join(' ') + ' c' : n2(s[0]) + ' ' + n2(s[1]) + ' m').join(' ') + ' h';
     if (a.type === 'rect') { const r = a.r; return `${n2(r[0])} ${n2(r[1])} ${n2(r[2] - r[0])} ${n2(r[3] - r[1])} re`; }
     if (a.type === 'ellipse') { const r = a.r; return ellipsePath((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, (r[2] - r[0]) / 2, (r[3] - r[1]) / 2); }
     return a.pts.map((p, i) => `${n2(p[0])} ${n2(p[1])} ${i ? 'l' : 'm'}`).join(' ') + (a.closed ? ' h' : '');
@@ -94,7 +126,7 @@
   const dashOps = (a, w) => a.dash ? `[${n2(Math.max(3, w * 4))} ${n2(Math.max(2, w * 2.5))}] 0 d ` : '';
   /* fill and/or hatch, then the outline */
   function filledOps(a, U) {
-    const c = rgb(a.c), w = a.w || 1.5 * U, path = shapePathOps(a);
+    const c = rgb(a.c), w = a.w || 1.5 * U, path = shapePathOps(a, U);
     let ops = '', gs = null;
     if (closedShape(a)) {
       const fo = a.fo == null ? 0.25 : Math.max(0, Math.min(1, +a.fo));
@@ -112,7 +144,7 @@
   function vectorOps(a, U) {
     const c = rgb(a.c);
     if (a.type === 'poly') return a.pts && a.pts.length > 1 ? filledOps(a, U) : null;
-    if ((a.type === 'rect' || a.type === 'ellipse') && (a.fill || a.hatch || a.dash)) return filledOps(a, U);
+    if ((a.type === 'rect' || a.type === 'ellipse') && (a.fill || a.hatch || a.dash || a.cloud)) return filledOps(a, U);
     switch (a.type) {
       case 'hl':
         return { gs: { ca: a.o > 0 ? Math.max(0.1, Math.min(1, +a.o)) : 0.38, BM: 'Multiply' }, ops: `/G0 gs ${c} rg ` + a.rects.map(r => `${n2(r[0])} ${n2(r[1])} ${n2(r[2] - r[0])} ${n2(r[3] - r[1])} re`).join(' ') + ' f' };
@@ -213,6 +245,7 @@
         if (a.type === 'arrow') d.IC = col;
       }
       if ((a.type === 'meas' || a.type === 'poly') && a.pts) d.Vertices = [].concat(...a.pts.map(p => apply(m, p)));
+      if (a.cloud && closedShape(a)) d.BE = { S: PDFName.of('C'), I: 1 }; // a cloudy border, as other programs know it
       if (a.fill && closedShape(a)) d.IC = hex(a.fill);
       if (a.fill && closedShape(a) && a.fo != null) d.CA = 1;
       if (a.w && a.type !== 'img') d.BS = a.dash ? { W: a.w, S: PDFName.of('D'), D: [Math.max(3, a.w * 4), Math.max(2, a.w * 2.5)] } : { W: a.w, S: PDFName.of('S') };
@@ -332,5 +365,5 @@
     return n;
   }
 
-  g.RasmAnnots = { write, strip, flatten, hasMarker, viewToUser, KEY, hatchSegs };
+  g.RasmAnnots = { write, strip, flatten, hasMarker, viewToUser, KEY, hatchSegs, cloudCurve, cloudOut };
 })(typeof window !== 'undefined' ? window : globalThis);

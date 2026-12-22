@@ -226,6 +226,8 @@ licUI();setInterval(licUI,6e5);addEventListener('focus',licUI);
 setTimeout(()=>{if(licStatus().state!=='licensed'){if(localStorage.pl_dev)licCheck();if(+localStorage.pl_wait>Date.now()-864e5&&!actTimer)startWait()}},4000);
 addEventListener('focus',()=>{if(+localStorage.pl_wait>Date.now()-864e5&&licStatus().state!=='licensed')licCheck()});
 const NEWS={
+  '1.0.12':['Compare: choose either drawing from the files already open in Rasm.','Compare: full screen, one drawing shown alone and larger, zoom levels, page buttons, and double click to zoom in at a point.',
+    'Cloud shape for revisions, and any shape can be turned into another: rectangle, cloud, circle, polygon; line and arrow.','Right-click offers what fits the place: turn into, colour, fill, duplicate, copy and paste marks, front and back, text actions.','A floating toolbar no longer slips under the strip that names the tool.'],
   '1.0.11':['Turning pages is smoother: the page you stop on is drawn first, pages you flipped past are no longer drawn, a page you come back to shows at once, and a page can no longer stay white.'],
   '1.0.10':['The approved Rasm icon (the blue PDF document) is back on Windows: title bar, taskbar, Start menu, desktop shortcut and installer.'],
   '1.0.9':[
@@ -250,6 +252,8 @@ const NEWS={
    and a missing or damaged record say nothing. The record (rasm_ack) is its own, apart from the
    trial; the full notes are under Settings, Release notes. */
 const NEWS_AR={
+  '1.0.12':['المقارنة: اختر أيًّا من المخططين من الملفات المفتوحة في رسم.','المقارنة: ملء الشاشة، وعرض مخطط واحد مكبَّرًا، ونسب للتكبير، وأزرار للتنقل بين الصفحات، ونقر مزدوج للتكبير عند موضع بعينه.',
+    'شكل السحابة لتعليم المراجعات، ويمكن تحويل أي شكل إلى آخر: مستطيل أو سحابة أو دائرة أو مضلع، والخط إلى سهم.','نقرة اليمين تعرض ما يناسب الموضع: التحويل إلى شكل آخر، واللون، والتعبئة، والتكرار، ونسخ العلامات ولصقها، والتقديم والتأخير، وإجراءات النص.','لم يعد شريط الأدوات العائم ينزلق تحت الشريط الذي يشرح الأداة.'],
   '1.0.11':['تقليب الصفحات أسلس: تُرسم الصفحة التي تقف عندها أولًا، ولا تُرسم الصفحات التي تجاوزتها، وتظهر الصفحة التي تعود إليها فورًا، ولن تبقى صفحة بيضاء بعد اليوم.'],
   '1.0.10':['عادت أيقونة رسم المعتمدة (مستند PDF الأزرق) إلى ويندوز: في شريط العنوان وشريط المهام وقائمة ابدأ واختصار سطح المكتب وبرنامج التثبيت.'],
   '1.0.9':[
@@ -874,7 +878,7 @@ function hlSoon(){if(!hlOn())return;clearTimeout(hlT);hlT=setTimeout(hlBuild,200
 const MKT={tedit:'Text edit',hl:'Highlight',ul:'Underline',st:'Strikethrough',text:'Text note',callout:'Callout',pen:'Pen',line:'Line',arrow:'Arrow',rect:'Rectangle',ellipse:'Ellipse',count:'Count'};
 const MKG={all:'All markup',hl:'Highlights',note:'Notes and callouts',shape:'Shapes and pen',meas:'Measure and count',stamp:'Stamps and signatures'};
 const mkGroup=a=>({tedit:'note',hl:'hl',ul:'hl',st:'hl',text:'note',callout:'note',meas:'meas',count:'meas',img:'stamp'})[a.type]||'shape';
-const mkKind=a=>a.type==='img'?(a.kind==='sig'?'Signature':'Stamp'):a.type==='meas'?(a.kind==='area'?'Area':'Length'):MKT[a.type]||a.type;
+const mkKind=a=>a.type==='img'?(a.kind==='sig'?'Signature':'Stamp'):a.type==='meas'?(a.kind==='area'?'Area':'Length'):a.cloud?'Cloud':MKT[a.type]||a.type;
 const hlTop=a=>bboxOf(a)[3],hlLeft=a=>bboxOf(a)[0],hlCmp=(x,y)=>x.a.p-y.a.p||hlTop(y.a)-hlTop(x.a)||hlLeft(x.a)-hlLeft(y.a)||x.a.id-y.a.id;
 async function hlText(a){
   if(!V.native||!a.rects)return'';const ch=await pageText(a.p);if(!ch||!ch.length)return'';
@@ -1425,9 +1429,10 @@ function annEl(a,ph){
 }
 function shapeAnn(o,U){const w=2*U*V.sz,b={id:-1,p:o.n,c:V.color,w};
   if(o.kind==='line'||o.kind==='arrow')return{...b,type:o.kind,fx:o.p0[0],fy:o.p0[1],tx:o.cur[0],ty:o.cur[1]};
-  return{...b,type:o.kind,r:[Math.min(o.p0[0],o.cur[0]),Math.min(o.p0[1],o.cur[1]),Math.max(o.p0[0],o.cur[0]),Math.max(o.p0[1],o.cur[1])]}}
+  if(o.kind==='cloud'){b.cloud=true}
+  return{...b,type:o.kind==='cloud'?'rect':o.kind,r:[Math.min(o.p0[0],o.cur[0]),Math.min(o.p0[1],o.cur[1]),Math.max(o.p0[0],o.cur[0]),Math.max(o.p0[1],o.cur[1])]}}
 function shAdj(kind,p0,p,sh){if(!sh)return p;const dx=p[0]-p0[0],dy=p[1]-p0[1];
-  if(kind==='rect'||kind==='ellipse'){const m=Math.max(Math.abs(dx),Math.abs(dy));return[p0[0]+(dx<0?-m:m),p0[1]+(dy<0?-m:m)]}
+  if(kind==='rect'||kind==='ellipse'||kind==='cloud'){const m=Math.max(Math.abs(dx),Math.abs(dy));return[p0[0]+(dx<0?-m:m),p0[1]+(dy<0?-m:m)]}
   const a=Math.round(Math.atan2(dy,dx)/(Math.PI/4))*Math.PI/4,L=Math.hypot(dx,dy);return[p0[0]+Math.cos(a)*L,p0[1]+Math.sin(a)*L]}
 const boxR=o=>[Math.min(o.p0[0],o.cur[0]),Math.min(o.p0[1],o.cur[1]),Math.max(o.p0[0],o.cur[0]),Math.max(o.p0[1],o.cur[1])];
 function draftAnn(n){
@@ -1684,13 +1689,17 @@ $('#bSz').onclick=e=>{const b=e.currentTarget;if(!$('#pop').hidden){hidePop();re
 function showPop(btn,html){const p=$('#pop'),r=btn.getBoundingClientRect();p.innerHTML=html;p.hidden=false;if(btn.closest('#mk.v')){p.style.bottom='auto';p.style.left=Math.max(6,r.left>innerWidth/2?r.left-p.offsetWidth-8:r.right+8)+'px';p.style.top=Math.max(6,Math.min(r.top,innerHeight-p.offsetHeight-6))+'px';return}p.style.left=Math.max(6,Math.min(r.left,innerWidth-p.offsetWidth-6))+'px';if(r.top<p.offsetHeight+16){p.style.bottom='auto';p.style.top=(r.bottom+8)+'px'}else{p.style.top='auto';p.style.bottom=(innerHeight-r.top+8)+'px'}}
 function hidePop(){$('#pop').hidden=true}
 (function(){const mk=$('#mk'),gr=$('#mkGrip'),main=$('#main');let d=null;
-  const clamp=(l,t)=>{const R=main.getBoundingClientRect();return[Math.max(0,Math.min(l,R.width-mk.offsetWidth)),Math.max(0,Math.min(t,R.height-mk.offsetHeight))]};
+  /* the strip that names the tool in use lies along the top of the page area: a floating toolbar
+     never goes under it (it could not be seen or dragged back) */
+  const top0=()=>{const c=$('#ctx');return c&&!c.hidden&&main.dataset.dock==='float'?c.offsetHeight:0};
+  const clamp=(l,t)=>{const R=main.getBoundingClientRect();return[Math.max(0,Math.min(l,R.width-mk.offsetWidth)),Math.max(top0(),Math.min(t,R.height-mk.offsetHeight))]};
   const place=(l,t)=>{[l,t]=clamp(l,t);mk.style.transform='none';mk.style.bottom='auto';mk.style.left=l+'px';mk.style.top=t+'px'};
   const moved=()=>!!mk.style.top;
   gr.onpointerdown=e=>{const r=mk.getBoundingClientRect();d={dx:e.clientX-r.left,dy:e.clientY-r.top};gr.setPointerCapture(e.pointerId);e.preventDefault()};
   gr.onpointermove=e=>{if(!d)return;const R=main.getBoundingClientRect();place(e.clientX-R.left-d.dx,e.clientY-R.top-d.dy)};
   gr.onpointerup=gr.onpointercancel=()=>{if(!d)return;d=null;try{localStorage.setItem('mkpos',JSON.stringify([parseFloat(mk.style.left),parseFloat(mk.style.top)]))}catch(_){}};
   const reset=()=>{mk.style.transform=mk.style.bottom=mk.style.left=mk.style.top='';try{localStorage.removeItem('mkpos')}catch(_){}};
+  window.mkKeep=()=>{if(moved()&&main.dataset.dock==='float')place(parseFloat(mk.style.left),parseFloat(mk.style.top))};
   gr.ondblclick=reset;
   const sv=(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(_){}};
   const sync=()=>{const vv=mk.classList.contains('v'),m=mk.classList.contains('min');$('#mkRot').textContent=vv?'↔':'↕';$('#mkHide').textContent=m?'✎':'–';$('#mkHide').title=m?'Show markup tools':'Hide toolbar'};
@@ -2089,7 +2098,7 @@ viewer.addEventListener('mousedown',async e=>{
     case'text':openEditor(n,p,null);break;
     case'edtext':await teDown(n,p);break;
     case'callout':V.op={k:'callout',n,tip:p,cur:p};break;
-    case'line':case'arrow':case'rect':case'ellipse':V.op={k:'shape',kind:V.tool,n,p0:p,cur:p};break;
+    case'line':case'arrow':case'rect':case'ellipse':case'cloud':V.op={k:'shape',kind:V.tool,n,p0:p,cur:p};break;
     case'len':case'area':case'cal':measDown(n,p,e);break;
     case'count':addAnn({type:'count',p:n,x:p[0],y:p[1],c:V.color,r:7*UN(n)*V.sz});break;
     /* crop and redaction rectangles: their own ops, only ever started by their own tool */
@@ -2105,7 +2114,7 @@ viewer.addEventListener('contextmenu',e=>{
   if(!d||!V.doc||e.target.closest('textarea,input,select,[contenteditable]'))return;
   e.preventDefault();
   const n=+d.dataset.n,doc=V.doc,pos=ptOf(e,d,n),g=e.target.closest('.an [data-id]');
-  const id=g?+g.dataset.id:e.target.closest('.an [data-h]')?V.selId:null;
+  const id=g?+g.dataset.id:e.target.closest('.an [data-h]')?V.selId:markAround(n,pos);
   const a=id==null?null:V.ann.find(x=>x.id===id&&x.p===n);
   const writable=()=>!licLocked&&!V.locked;
   const actions=new Map();
@@ -2125,19 +2134,31 @@ viewer.addEventListener('contextmenu',e=>{
   const item=(key,en,ar,fn)=>{
     const b=document.createElement('button');b.type='button';b.dataset.a=key;
     b.setAttribute('role','menuitem');b.setAttribute('data-keep','');
-    b.textContent=LANG==='ar'?ar:en;m.appendChild(b);actions.set(key,fn);
+    b.textContent=LANG==='ar'?ar:en;m.appendChild(b);actions.set(key,fn);return b;
   };
-  if(a){
+  /* a row of small buttons (shapes, colours): the same menu items, side by side */
+  const row=(key,en,ar,list)=>{
+    const r=document.createElement('div');r.className='cmRow';r.dataset.a=key;r.setAttribute('role','group');
+    const h=document.createElement('span');h.textContent=LANG==='ar'?ar:en;r.setAttribute('aria-label',h.textContent);r.appendChild(h);
+    for(const x of list){const b=item(key+':'+x.k,x.en,x.ar,x.fn);b.title=b.textContent;b.setAttribute('aria-label',b.textContent);b.textContent='';
+      if(x.icon)b.innerHTML=icon(x.icon);else{b.className='sw';b.style.background=x.k}
+      if(x.on){b.classList.add('on');b.setAttribute('aria-current','true')}r.appendChild(b)}
+    m.appendChild(r);
+  };
+  const draft=drawMenu(item);
+  if(!draft&&a){
     if(writable())selectAnn(a.id);
     if(annText(a))item('copy','Copy text','نسخ النص',()=>copyText(annText(a)));
     if(writable()){
       if(['text','callout','tedit'].includes(a.type))item('edit','Edit text','تعديل النص',()=>{
         if(writable()){if(a.type==='tedit')teEdit(a);else openEditor(n,null,a)}
       });
+      markMenu(item,row,n,a,()=>writable()&&V.selId===id);
       item('delete','Delete mark','حذف التعليق',()=>{if(writable()&&V.selId===id)delSel()});
     }
   }
-  if(!a||!actions.size){
+  if(!draft&&(!a||!actions.size)){
+    if(writable())pageMarkMenu(item,n,pos);
     if(V.sel&&V.sel.n===n)item('copy','Copy selection','نسخ التحديد',copySel);
     if(V.native||ocrPage(n)){
       item('sel','Select all text on this page','تحديد نص الصفحة',()=>selectPage(n));
@@ -2147,7 +2168,8 @@ viewer.addEventListener('contextmenu',e=>{
     item('find','Find in document','بحث في المستند',showFind);
     if(!licLocked)item('ocr','Text from scan (OCR)','استخراج النص (OCR)',()=>{if(!licLocked)showTools('ocr')});
   }
-  window.RasmDesk?.menu(item,n,a);
+  if(!draft)window.RasmDesk?.menu(item,n,a);
+  menuGroups(m);
   m.onclick=ev=>{
     const b=ev.target.closest('button');if(!b)return;
     hidePageMenu();
@@ -2156,7 +2178,7 @@ viewer.addEventListener('contextmenu',e=>{
   m.style.left=m.style.top='4px';m.hidden=false;
   m.style.left=Math.max(4,Math.min(e.clientX,innerWidth-m.offsetWidth-4))+'px';
   m.style.top=Math.max(4,Math.min(e.clientY,innerHeight-m.offsetHeight-4))+'px';
-  m.firstElementChild.focus({preventScroll:true});
+  m.querySelector('button').focus({preventScroll:true});
 });
 for(const event of ['mousedown','blur','resize'])window.addEventListener(event,hidePageMenu);
 viewer.addEventListener('scroll',hidePageMenu,{passive:true});
@@ -2681,7 +2703,7 @@ function rotAnns(n,dir,w,h){
   V.ann.filter(a=>a.p===n).forEach(a=>{
     switch(a.type){
       case'hl':case'ul':case'st':a.rects=a.rects.map(r=>{const p=M([r[0],r[1]]),q=M([r[2],r[3]]);return[Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[0],q[0]),Math.max(p[1],q[1])]});break;
-      case'pen':case'meas':a.pts=a.pts.map(M);break;
+      case'pen':case'meas':case'poly':a.pts=a.pts.map(M);break;
       case'line':case'arrow':{const f1=P(a.fx,a.fy),t1=P(a.tx,a.ty);a.fx=f1[0];a.fy=f1[1];a.tx=t1[0];a.ty=t1[1];break}
       case'rect':case'ellipse':case'redact':{const p=M([a.r[0],a.r[1]]),q=M([a.r[2],a.r[3]]);a.r=[Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[0],q[0]),Math.max(p[1],q[1])];break}
       case'count':{const c=P(a.x,a.y);a.x=c[0];a.y=c[1];break}

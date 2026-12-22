@@ -270,6 +270,11 @@ if (window.RasmDesk) (D => {
           D.writable();
           addAnn(hlNew({type:'hl',p:n,rects:lines.map(g=>[g.l,g.b,g.r,g.t]),c:'#ffd85e'}));clearSel();
         }));
+        for(const [k,type,en,ar] of [['underline','ul','Underline selection','تسطير التحديد'],['strike','st','Strike through selection','شطب التحديد']])
+          item(k,en,ar,()=>D.run(()=>{
+            D.writable();
+            addAnn({type,p:n,rects:lines.map(g=>[g.l,g.b,g.r,g.t]),c:V.color});clearSel();
+          }));
       }
       if(/^https:\/\/[^\s]+$/i.test(value)){
         item('url','Copy link','نسخ الرابط',()=>copyText(value));

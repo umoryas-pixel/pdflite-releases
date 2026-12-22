@@ -16,7 +16,7 @@ const RI = id => '<svg class="ic ri" viewBox="0 0 24 24" aria-hidden="true">' + 
 /* command -> brief icon id */
 const ICON_FOR = {
   tool: { select: 'select', hl: 'highlight', pen: 'freehand', text: 'text-box', edtext: 'edit-text', callout: 'callout', redact: 'redact' },
-  shape: { line: 'line', arrow: 'arrow', rect: 'rectangle', ellipse: 'ellipse', polyline: 'polyline', polygon: 'polygon' },
+  shape: { line: 'line', arrow: 'arrow', rect: 'rectangle', ellipse: 'ellipse', polyline: 'polyline', polygon: 'polygon', cloud: 'cloud' },
   button: { '#bShape': 'rectangle', '#bMeas': 'dimension', '#bStamp': 'stamp', '#bUndo': 'undo', '#bRedo': 'redo', '#bPrint': 'print', '#bSave': 'save', '#bZm': 'zoom-out', '#bZp': 'zoom-in', '#bGuide': 'axis-guide', '#openCompare': 'compare-side-by-side' },
   ic: { select: 'select', hl: 'highlight', pen: 'freehand', text: 'text-box', callout: 'callout', meas: 'dimension', stamp: 'stamp', shape: 'rectangle' },
 };
@@ -76,7 +76,7 @@ function uiApply(relay = true) {
   } else {
     let v = false; try { v = !!localStorage.mkv; } catch (_) {}
     mk.classList.toggle('v', v);
-    try { const q = JSON.parse(localStorage.getItem('mkpos') || 'null'); if (q) { mk.style.transform = 'none'; mk.style.bottom = 'auto'; mk.style.left = q[0] + 'px'; mk.style.top = q[1] + 'px'; } } catch (_) {}
+    try { const q = JSON.parse(localStorage.getItem('mkpos') || 'null'); if (q) { mk.style.transform = 'none'; mk.style.bottom = 'auto'; mk.style.left = q[0] + 'px'; mk.style.top = q[1] + 'px'; requestAnimationFrame(() => window.mkKeep?.()); } } catch (_) {}
   }
   const r = $('#mkRot'); if (r) r.textContent = mk.classList.contains('v') ? '↔' : '↕';
   dockSize();
@@ -119,7 +119,9 @@ function uiReset() {
     if (!dragging) return; dragging = false;
     const R = main.getBoundingClientRect(), m = 24;
     const d = e.clientY - R.top < m ? 'top' : R.bottom - e.clientY < m ? 'bottom' : e.clientX - R.left < m ? 'left' : R.right - e.clientX < m ? 'right' : null;
-    if (d) setDock(d); else if (typeof relayout === 'function') relayout();
+    if (d) return setDock(d);
+    window.mkKeep?.();
+    if (typeof relayout === 'function') relayout();
   });
   gr.addEventListener('dblclick', () => { if (UI.dock !== 'float') setDock('float'); });
   uiApply(false);
