@@ -78,6 +78,7 @@
     '<button type="button" id="cmpAlignB" aria-pressed="false">' + icon(RASM_ICONS['compare-align']) + '<span>Align</span></button>' +
     '<button type="button" id="cmpGuideB" aria-pressed="false">' + icon(RASM_ICONS['axis-guide']) + '<span>Guide</span></button>' +
     '<button type="button" id="cmpFilesB" aria-pressed="false" aria-expanded="true" aria-controls="cmpFiles" hidden>' + icon(RASM_ICONS['compare-side-by-side']) + '<span>Files</span></button>' +
+    '<button type="button" id="cmpSwap" title="Original becomes Revised, and Revised becomes Original" hidden>⇄ <span>Swap</span></button>' +
     '<button type="button" id="cmpFull" aria-pressed="false">' + icon(EXPAND) + '<span>Full screen</span></button>');
   const alignP = $('#cmpAlign'), guideP = $('#cmpGuide');
   alignP.innerHTML = '<b id="alHead">Align Revised to Original</b>' +
@@ -104,7 +105,6 @@
     row.innerHTML = '<span class="cmpTag t' + i + '">' + NAMES[i] + '</span><span class="cmpFname"></span>' +
       '<span class="cmpPg"><span class="cmpPgL">Page</span><span class="cmpPgI"></span><span class="cmpCnt"></span></span>' +
       '<button type="button" class="cmpPick" data-side="' + i + '"></button>' +
-      '<button type="button" class="cmpUse" data-side="' + i + '"></button>' +
       '<button type="button" class="cmpRetry" data-side="' + i + '" hidden>Retry</button>' +
       '<button type="button" class="cmpAccept" data-side="' + i + '" hidden>Use the new version</button>' +
       '<span class="cmpFerr" role="alert"></span>';
@@ -129,16 +129,13 @@
       pick.textContent = T(s.desc ? 'Change file' : 'Select ' + NAMES[s.i] + ' PDF');
       pick.setAttribute('aria-label', T(s.desc ? 'Change the ' + NAMES[s.i] + ' file' : 'Select ' + NAMES[s.i] + ' PDF'));
       pick.classList.toggle('pri', !s.desc);
-      const use = row.querySelector('.cmpUse'), many = TABS.length > 1;
-      use.hidden = !V.doc && !TABS.length;
-      use.textContent = T(many ? 'Choose from open files' : 'Use open file') + (many ? ' ▾' : '');
-      if (many) use.setAttribute('aria-haspopup', 'menu'); else use.removeAttribute('aria-haspopup');
+      if (TABS.length) { pick.append(' ▾'); pick.setAttribute('aria-haspopup', 'menu'); } else pick.removeAttribute('aria-haspopup');
       row.querySelector('.cmpRetry').hidden = !(s.st === 'error' && s.desc && s.desc.kind !== 'open');
       row.querySelector('.cmpAccept').hidden = s.st !== 'changed';
       row.querySelector('.cmpFerr').textContent = s.st === 'loading' ? T('Opening…') : s.err;
       row.classList.toggle('bad', s.st === 'error' || s.st === 'changed');
     }
-    $('#cmpNew').hidden = !sides.some(s => s.desc);
+    $('#cmpNew').hidden = !sides.some(s => s.desc); $('#cmpSwap').hidden = !both;
   }
 
   /* ---------- geometry ---------- */
@@ -716,7 +713,7 @@
     } catch (e) {
       if (version !== s.version) return;
       const pw = /password/i.test(String(e?.name) + String(e?.message));
-      s.st = 'error'; s.err = (desc.name ? desc.name + ': ' : '') + (pw ? T('This PDF needs a password. Open it in Rasm and use "Use open file".') : String(e.message || e));
+      s.st = 'error'; s.err = (desc.name ? desc.name + ': ' : '') + (pw ? T('This PDF needs a password. Open it in Rasm, then choose it from the open files.') : String(e.message || e));
       diag('compare-fail', { side: s.i, err: String(e?.name || e) });
       renderFiles();
     }
@@ -762,21 +759,20 @@
     snap.catch(() => {});
     setSource(s, { kind: 'open', key: t?.k, name: (cur ? V.src?.name : t.name) || '', pwd: (cur ? V.pwd : t.snap?.pwd) || undefined, snap });
   }
-  function openFilesMenu(s, btn) {
-    const other = sides[1 - s.i];
+  /* the button of each drawing lists the files open in Rasm first; the computer comes last. After
+     the first drawing is chosen the list for the second one opens by itself */
+  function openFilesMenu(s) {
+    const other = sides[1 - s.i], btn = files.querySelector('.cmpPick[data-side="' + s.i + '"]');
     openMenu(btn, TABS.map(t => ({
       t: t.name, sub: t.f._path || '', on: s.desc?.kind === 'open' && s.desc.key === t.k,
       tag: other.desc?.kind === 'open' && other.desc.key === t.k ? T(NAMES[other.i]) : t === curTab ? T('On screen') : '',
-      do: () => useOpen(s, t),
-    })), T('Files open in Rasm'), TABS.some(tabDirty) ? T('Markup that is not saved yet does not appear in the comparison.') : '');
+      do: () => { useOpen(s, t); if (!other.desc && TABS.length > 1) openFilesMenu(other); },
+    })).concat({ t: T('Choose from this computer…'), do: () => choose(s) }), T('Files open in Rasm'), TABS.some(tabDirty) ? T('Markup that is not saved yet does not appear in the comparison.') : '');
   }
   files.addEventListener('click', e => {
     const b = e.target.closest('button[data-side]'); if (!b) return;
     const s = sides[+b.dataset.side];
-    if (b.classList.contains('cmpPick')) choose(s);
-    else if (b.classList.contains('cmpUse')) {
-      if (TABS.length > 1) openFilesMenu(s, b); else useOpen(s, curTab);
-    }
+    if (b.classList.contains('cmpPick')) { if (TABS.length) openFilesMenu(s); else choose(s); }
     else if (b.classList.contains('cmpRetry') && s.desc) setSource(s, s.desc, { page: +s.page.value || 1, resume: true });
     else if (b.classList.contains('cmpAccept') && s.desc) setSource(s, s.desc, { page: +s.page.value || 1, resume: true, accept: true });
   });
@@ -802,10 +798,22 @@
     /* comparing is viewing: allowed after the trial ends (read-only mode) */
     dialog.showModal(); layout(); renderFiles(); pagesUI();
     const chosen = sides.filter(s => s.desc);
-    if (!chosen.length) { say('Choose two PDF files'); return; }
+    if (!chosen.length) {
+      say('Choose two PDF files');
+      /* nothing chosen yet: start from what is open. Two files are compared at once, in tab order
+         (Swap turns them round); one is taken as the Original; of more, the user picks */
+      if (TABS.length > 2) openFilesMenu(sides[0]);
+      else TABS.forEach((t, i) => useOpen(sides[i], t));
+      return;
+    }
     /* same app session: resume what was chosen, on the same pages, with the same view and setup */
     say(chosen.length === 2 ? 'Reopening the comparison…' : 'Choose two PDF files');
     for (const s of chosen) if (s.st !== 'ok') setSource(s, s.desc, { page: +s.page.value || 1, resume: true });
+  };
+  $('#cmpSwap').onclick = () => {
+    const [a, b] = sides.map(s => s.desc), [pa, pb] = sides.map(s => +s.page.value || 1); if (!a || !b) return;
+    if (C.pick) pickEnd();
+    setSource(sides[0], b, { page: pb }); setSource(sides[1], a, { page: pa });
   };
   $('#closeCompare').onclick = () => dialog.close();
   dialog.onclose = () => {
@@ -837,7 +845,7 @@
     '(Esc cancels)': '(Esc للإلغاء)', 'The two points are too close together. Pick points far apart.': 'النقطتان متقاربتان جدًا. اختر نقطتين متباعدتين.', 'Aligned by 2 points.': 'تمت المحاذاة بنقطتين.',
     'Differs': 'الاختلاف', 'of the drawn lines': 'من الخطوط المرسومة', 'Changed ink pixels': 'نقاط الحبر المتغيّرة', 'Files': 'الملفات', 'visual estimate': 'تقدير بصري', 'the sheets differ in size or position; both are covered': 'اللوحتان تختلفان في المقاس أو الموضع، والمقارنة تشملهما معًا',
     'Pixels that differ between the two sheets as aligned, at screen resolution with a 1-pixel tolerance. It is a visual aid, not a CAD or engineering check.': 'النقاط التي تختلف بين اللوحتين بعد المحاذاة، بدقة الشاشة وبسماحية نقطة واحدة. إنها عون بصري، لا تحقق هندسي أو مقارنة CAD.', 'Check the page number': 'تحقق من رقم الصفحة', 'Choose two PDF files': 'اختر ملفي PDF',
-    'This PDF needs a password. Open it in Rasm and use "Use open file".': 'هذا الملف محمي بكلمة مرور. افتحه في رسم ثم اختر «استخدام الملف المفتوح».',
+    'This PDF needs a password. Open it in Rasm, then choose it from the open files.': 'هذا الملف محمي بكلمة مرور. افتحه في رسم ثم اختره من الملفات المفتوحة.',
     'Red: only in Original (removed)': 'أحمر: في الأصلي فقط (محذوف)', 'Blue: only in Revised (added)': 'أزرق: في المعدَّل فقط (مضاف)', 'Grey: in both': 'رمادي: في الاثنين',
     'Visual pixel difference after alignment, not an engineering interpretation. Lines within 1 pixel count as unchanged.': 'فرق بصري بالبكسل بعد المحاذاة، وليس تفسيرًا هندسيًا. الخطوط التي تبعد بكسلًا واحدًا أو أقل تُعدّ غير متغيرة.',
     'Drag to move the guide': 'اسحب لتحريك المحور', 'Drag to turn the guide (Shift: steps of 15°)': 'اسحب لتدوير المحور (مع Shift: خطوات 15°)', 'Original PDF': 'الملف الأصلي', 'Revised PDF': 'الملف المعدَّل',
@@ -863,7 +871,7 @@
   };
   for (const k in add2) if (!(k in AR)) AR[k] = add2[k];
   const add3 = {
-    'Choose from open files': 'اختيار من الملفات المفتوحة', 'Files open in Rasm': 'الملفات المفتوحة في رسم', 'On screen': 'المعروض الآن',
+    'Choose from this computer…': 'اختيار ملف من الحاسوب…', 'Swap': 'تبديل', 'Original becomes Revised, and Revised becomes Original': 'يصبح الأصلي معدَّلًا والمعدَّل أصليًا', 'Files open in Rasm': 'الملفات المفتوحة في رسم', 'On screen': 'المعروض الآن',
     'Markup that is not saved yet does not appear in the comparison.': 'العلامات التي لم تُحفظ بعد لا تظهر في المقارنة.',
     'Full screen': 'ملء الشاشة', 'Exit full screen': 'إنهاء ملء الشاشة', 'Zoom level': 'نسبة التكبير', 'Choose a zoom level': 'اختيار نسبة التكبير', 'Fit page': 'ملاءمة الصفحة',
     'Previous page (Page Up)': 'الصفحة السابقة (Page Up)', 'Next page (Page Down)': 'الصفحة التالية (Page Down)',

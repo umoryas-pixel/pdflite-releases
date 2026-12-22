@@ -226,6 +226,7 @@ licUI();setInterval(licUI,6e5);addEventListener('focus',licUI);
 setTimeout(()=>{if(licStatus().state!=='licensed'){if(localStorage.pl_dev)licCheck();if(+localStorage.pl_wait>Date.now()-864e5&&!actTimer)startWait()}},4000);
 addEventListener('focus',()=>{if(+localStorage.pl_wait>Date.now()-864e5&&licStatus().state!=='licensed')licCheck()});
 const NEWS={
+  '1.0.13':['Compare starts from the files open in Rasm: two open files are compared at once, and each drawing is chosen from a list of the open files.'],
   '1.0.12':['Compare: choose either drawing from the files already open in Rasm.','Compare: full screen, one drawing shown alone and larger, zoom levels, page buttons, and double click to zoom in at a point.',
     'Cloud shape for revisions, and any shape can be turned into another: rectangle, cloud, circle, polygon; line and arrow.','Right-click offers what fits the place: turn into, colour, fill, duplicate, copy and paste marks, front and back, text actions.','A floating toolbar no longer slips under the strip that names the tool.'],
   '1.0.11':['Turning pages is smoother: the page you stop on is drawn first, pages you flipped past are no longer drawn, a page you come back to shows at once, and a page can no longer stay white.'],
@@ -252,6 +253,7 @@ const NEWS={
    and a missing or damaged record say nothing. The record (rasm_ack) is its own, apart from the
    trial; the full notes are under Settings, Release notes. */
 const NEWS_AR={
+  '1.0.13':['تبدأ المقارنة من الملفات المفتوحة في رسم: إن كان المفتوح ملفين قورنا فورًا، ويُختار كل مخطط من قائمة الملفات المفتوحة.'],
   '1.0.12':['المقارنة: اختر أيًّا من المخططين من الملفات المفتوحة في رسم.','المقارنة: ملء الشاشة، وعرض مخطط واحد مكبَّرًا، ونسب للتكبير، وأزرار للتنقل بين الصفحات، ونقر مزدوج للتكبير عند موضع بعينه.',
     'شكل السحابة لتعليم المراجعات، ويمكن تحويل أي شكل إلى آخر: مستطيل أو سحابة أو دائرة أو مضلع، والخط إلى سهم.','نقرة اليمين تعرض ما يناسب الموضع: التحويل إلى شكل آخر، واللون، والتعبئة، والتكرار، ونسخ العلامات ولصقها، والتقديم والتأخير، وإجراءات النص.','لم يعد شريط الأدوات العائم ينزلق تحت الشريط الذي يشرح الأداة.'],
   '1.0.11':['تقليب الصفحات أسلس: تُرسم الصفحة التي تقف عندها أولًا، ولا تُرسم الصفحات التي تجاوزتها، وتظهر الصفحة التي تعود إليها فورًا، ولن تبقى صفحة بيضاء بعد اليوم.'],

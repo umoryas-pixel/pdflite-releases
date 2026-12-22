@@ -777,7 +777,7 @@ body.saving::after{content:'';position:fixed;inset:0;z-index:2147483000;cursor:p
 #compareDialog.cmpFold .reviewFiles{flex-direction:row;gap:14px}
 #compareDialog.cmpFold .cmpFrow{flex:1 1 0;flex-wrap:nowrap}
 #compareDialog.cmpFold .cmpFfoot,#compareDialog.cmpFold .cmpPgL{display:none}
-#compareDialog.cmpFold .cmpPick,#compareDialog.cmpFold .cmpUse{padding:4px 10px}
+#compareDialog.cmpFold .cmpPick{padding:4px 10px}
 @media(max-width:760px){#compareDialog.cmpFold .reviewFiles{flex-direction:column;gap:4px}}
 /* CMP-02: Both / Original / Revised, said in text and colour, the chosen one pressed */
 #cmpLayers{display:inline-flex;align-items:center;gap:0;border:1px solid var(--line);border-radius:9px;overflow:hidden}
