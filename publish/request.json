@@ -1,6 +1,6 @@
 {
   "version": "1.0.12",
-  "mode": "android-test",
+  "mode": "done",
   "build": 10038,
   "apk": "Rasm-1.0.12-android-10038.apk",
   "notes": "Rasm for Android 1.0.12, test build 10038 (pdflite-desktop claude/project-thread-slvtcf @2559bec, based on Windows 1.0.12): open files show as a row of named tabs under the buttons, the page stays put when the phone turns or Android's bars come back, up to 10 open files come back after Android closes the app. Includes all 10037 fixes. Signed with the shared test key."
