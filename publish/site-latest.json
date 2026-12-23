@@ -1,0 +1,11 @@
+{
+  "version": "1.0.15",
+  "notes": "Rasm 1.0.15: comment while comparing (cloud, text, comment with an arrow, highlight); the comment is added to the Revised in its tab. Compare shows the comments of both files, with a button to hide them. Optional rulers around the page in mm, cm, inches, points or the drawing scale.",
+  "pub_date": "2026-12-23T05:24:02Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVReXBGeUZFbW9UY1RKV2MxQTF5bzJGbmN1VmcyUWl2SVFEQlYzL3Nwbndwa3ZsSVVYQ3pIMkEzdFNEd2RuM1hKSzRkNjhsMFNJeVpNWkdML0Q1MnY5OWFjQlNiWnVmV3dBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDAzNDQyCWZpbGU6UmFzbV8xLjAuMTVfeDY0LXNldHVwLmV4ZQpQZFdVL3Q5WTFLbWlGWUdaOW1vQzBNYlFSSEZxUzgvMHRqSEpyMUE5amJWKytlOFdMQW1DczhySGVVeG9xUVNHT01wN3ZTWllGWFpPTGp3VFJlTUNBQT09Cg==",
+      "url": "https://rasm-pdf.pages.dev/download/Rasm_1.0.15_x64-setup.exe"
+    }
+  }
+}
