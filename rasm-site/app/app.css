@@ -777,7 +777,7 @@ body.saving::after{content:'';position:fixed;inset:0;z-index:2147483000;cursor:p
 #compareDialog.cmpFold .reviewFiles{flex-direction:row;gap:14px}
 #compareDialog.cmpFold .cmpFrow{flex:1 1 0;flex-wrap:nowrap}
 #compareDialog.cmpFold .cmpFfoot,#compareDialog.cmpFold .cmpPgL{display:none}
-#compareDialog.cmpFold .cmpPick,#compareDialog.cmpFold .cmpUse{padding:4px 10px}
+#compareDialog.cmpFold .cmpPick{padding:4px 10px}
 @media(max-width:760px){#compareDialog.cmpFold .reviewFiles{flex-direction:column;gap:4px}}
 /* CMP-02: Both / Original / Revised, said in text and colour, the chosen one pressed */
 #cmpLayers{display:inline-flex;align-items:center;gap:0;border:1px solid var(--line);border-radius:9px;overflow:hidden}
@@ -979,3 +979,14 @@ dialog.rd[open]{display:flex;flex-direction:column}
 /* a floating toolbar stays above and clear of the tool strip */
 #main[data-dock=float] #mk{z-index:7}
 #main[data-dock=float] #mk.v{max-height:calc(100% - 32px - var(--ctxh,0px))}
+
+/* soft appearances (about a tenth of a second) and a visible answer to a press. Menus only fade: they
+   are placed by measuring them. Reduced motion (above) switches all of it off. */
+@keyframes uiFade{from{opacity:0}}
+@keyframes uiRise{from{opacity:0;translate:0 6px}}
+dialog[open]{animation:uiRise .13s ease-out}
+dialog[open]::backdrop{animation:uiFade .13s ease-out}
+#pop,#cmenu,.uiMenu,.pmenu,#toast,#findbar{animation:uiFade .1s ease-out}
+#side:not([hidden])>*{animation:uiFade .14s ease-out}
+:where(button){transition:background-color .1s,scale .08s}
+button:not(:disabled):active{scale:.97}

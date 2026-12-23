@@ -226,6 +226,8 @@ licUI();setInterval(licUI,6e5);addEventListener('focus',licUI);
 setTimeout(()=>{if(licStatus().state!=='licensed'){if(localStorage.pl_dev)licCheck();if(+localStorage.pl_wait>Date.now()-864e5&&!actTimer)startWait()}},4000);
 addEventListener('focus',()=>{if(+localStorage.pl_wait>Date.now()-864e5&&licStatus().state!=='licensed')licCheck()});
 const NEWS={
+  '1.0.14':['Smoother to use: zoom with the buttons or Ctrl and the wheel glides instead of jumping, also in very long files, and the middle of the view or the spot under the pointer stays in place.','Next page, Page Down and the arrow keys glide; a far page still shows at once. In single page view one scroll turns one page.','Menus, windows and the side panel appear softly, and buttons answer the press.'],
+  '1.0.13':['Compare starts from the files open in Rasm: two open files are compared at once, and each drawing is chosen from a list of the open files.'],
   '1.0.12':['Compare: choose either drawing from the files already open in Rasm.','Compare: full screen, one drawing shown alone and larger, zoom levels, page buttons, and double click to zoom in at a point.',
     'Cloud shape for revisions, and any shape can be turned into another: rectangle, cloud, circle, polygon; line and arrow.','Right-click offers what fits the place: turn into, colour, fill, duplicate, copy and paste marks, front and back, text actions.','A floating toolbar no longer slips under the strip that names the tool.'],
   '1.0.11':['Turning pages is smoother: the page you stop on is drawn first, pages you flipped past are no longer drawn, a page you come back to shows at once, and a page can no longer stay white.'],
@@ -252,6 +254,8 @@ const NEWS={
    and a missing or damaged record say nothing. The record (rasm_ack) is its own, apart from the
    trial; the full notes are under Settings, Release notes. */
 const NEWS_AR={
+  '1.0.14':['استخدام أسلس: التكبير بالأزرار أو بـ Ctrl والعجلة يتدرّج بنعومة بدل القفز، حتى في الملفات الطويلة جدًا، ويبقى وسط الشاشة أو موضع المؤشر ثابتًا.','الصفحة التالية وPage Down والأسهم تنزلق بنعومة، والصفحة البعيدة تظهر فورًا كما كانت. وفي عرض الصفحة الواحدة تقلب التمريرة الواحدة صفحة واحدة.','القوائم والنوافذ واللوحة الجانبية تظهر بنعومة، والأزرار تستجيب للضغط.'],
+  '1.0.13':['تبدأ المقارنة من الملفات المفتوحة في رسم: إن كان المفتوح ملفين قورنا فورًا، ويُختار كل مخطط من قائمة الملفات المفتوحة.'],
   '1.0.12':['المقارنة: اختر أيًّا من المخططين من الملفات المفتوحة في رسم.','المقارنة: ملء الشاشة، وعرض مخطط واحد مكبَّرًا، ونسب للتكبير، وأزرار للتنقل بين الصفحات، ونقر مزدوج للتكبير عند موضع بعينه.',
     'شكل السحابة لتعليم المراجعات، ويمكن تحويل أي شكل إلى آخر: مستطيل أو سحابة أو دائرة أو مضلع، والخط إلى سهم.','نقرة اليمين تعرض ما يناسب الموضع: التحويل إلى شكل آخر، واللون، والتعبئة، والتكرار، ونسخ العلامات ولصقها، والتقديم والتأخير، وإجراءات النص.','لم يعد شريط الأدوات العائم ينزلق تحت الشريط الذي يشرح الأداة.'],
   '1.0.11':['تقليب الصفحات أسلس: تُرسم الصفحة التي تقف عندها أولًا، ولا تُرسم الصفحات التي تجاوزتها، وتظهر الصفحة التي تعود إليها فورًا، ولن تبقى صفحة بيضاء بعد اليوم.'],
@@ -545,7 +549,7 @@ async function openDoc(f,pwd,opts){
       catch(e){disposePdf(doc);throw e}
     }
     leaveWebDoc();
-    if(GZ){clearTimeout(GZ.t);GZ=null}
+    zoomDrop();
     const warm=snap&&(activated||cached)&&snap.count===doc.numPages;
     // An immutable browser File can be read again after engine eviction. Never assume
     // the same about a disk path: the user may have replaced the PDF at that path.
@@ -643,7 +647,7 @@ function sendView(){viewRaf=0;if(!V.native||!V.doc||!T)return;const v=$('#viewer
 const pageShell=document.createElement('div');
 pageShell.className='pg';pageShell.innerHTML='<div class="ov"></div><svg class="an" preserveAspectRatio="none"></svg>';
 function build(){
-  const v=$('#viewer');V.tasks.forEach(t=>t.cancel&&t.cancel());V.tasks.clear();if(V.io)V.io.disconnect();
+  zoomDrop();const v=$('#viewer');V.tasks.forEach(t=>t.cancel&&t.cancel());V.tasks.clear();if(V.io)V.io.disconnect();
   /* keep the old picture of each page on screen (stretched) until its sharp redraw is ready, so zooming never flashes white */
   /* the picture to keep is the sharp one if it is drawn, else the one still standing in for it: a second zoom step before the redraw ends must not leave the page blank */
   const pics=()=>{const m=new Map();[...v.children].forEach(d=>{const o=d._c&&d._c.isConnected?d._c:d._stale&&d._stale.isConnected?d._stale:null;if(o)m.set(+d.dataset.n,o)});return m};
@@ -768,49 +772,117 @@ function undraw(d){if(d._c&&V.native&&V.doc)pvPut(V.doc,+d.dataset.n,d._c);dropS
 const viewCols=()=>V.view==='two'||V.view==='cover'?2:1;
 function showSingle(n){const c=pages();if(!c.length)return;n=Math.min(c.length,Math.max(1,n|0));
   for(const d of c)d.classList.toggle('cur',+d.dataset.n===n);
-  $('#viewer').scrollTop=0;if(n!==V.cur){V.cur=n;mark();saveRp()}if(document.activeElement!==$('#pg'))$('#pg').value=n}
+  $('#viewer').scrollTop=0;if(n!==V.cur){V.cur=n;mark();saveRp();if(!calmMotion())c[n-1].animate([{opacity:.35},{opacity:1}],{duration:140,easing:'ease-out'})}if(document.activeElement!==$('#pg'))$('#pg').value=n}
 /* before scrolling to a spot on page n (search hits, markup list): in single-page view it must be the page shown */
 function ensurePage(n){if(V.view==='single'&&V.cur!==n)showSingle(n)}
 function upd(){
   const v=$('#viewer'),c=v.children;if(!c.length)return;
   if(V.view==='single'){if(!v.querySelector('.pg.cur'))showSingle(V.cur);if(document.activeElement!==$('#pg'))$('#pg').value=V.cur;return}
-  let lo=0,hi=c.length-1;const y=v.scrollTop+v.clientHeight/3;
+  let lo=GZ?GZ.a:0,hi=(GZ?GZ.b:c.length)-1;const y=v.scrollTop+v.clientHeight/3;
   while(lo<hi){const m=(lo+hi+1)>>1;if(c[m].offsetTop<=y)lo=m;else hi=m-1}
   const n=lo+1;if(n!==V.cur){V.cur=n;mark();saveRp()}
   if(document.activeElement!==$('#pg'))$('#pg').value=n;
 }
 function mark(){const o=document.querySelector('.th.on');if(o)o.classList.remove('on');const t=document.querySelector('.th[data-n="'+V.cur+'"]');if(t){t.classList.add('on');if(!$('#side').hidden&&!$('#thumbs').hidden){const r=t.getBoundingClientRect(),p=$('#thumbs').getBoundingClientRect();if(r.top<p.top||r.bottom>p.bottom)t.scrollIntoView({block:'center'})}}}
-function goTo(n){if(!V.doc)return;window.RasmDesk?.remember?.(n);n=Math.min(V.doc.numPages,Math.max(1,n|0));if(V.view==='single'){showSingle(n);return}$('#viewer').scrollTop=pages()[n-1].offsetTop-8}
-function zoom(f){if(!V.doc)return;const v=$('#viewer'),r=v.scrollTop/v.scrollHeight;if(f)V.fit=false,V.fitMode=null,V.scale=Math.min(6,Math.max(.2,V.scale*f));else V.fit=true,V.fitMode='w';fitScale();build();v.scrollTop=r*v.scrollHeight}
-function setFit(m){if(!V.doc)return;const v=$('#viewer'),r=v.scrollTop/v.scrollHeight;V.fitMode=m;
+function goTo(n){if(!V.doc)return;if(GZ)zoomCommit();glideStop();window.RasmDesk?.remember?.(n);n=Math.min(V.doc.numPages,Math.max(1,n|0));if(V.view==='single'){showSingle(n);return}$('#viewer').scrollTop=pages()[n-1].offsetTop-8}
+function zoom(f){if(!V.doc)return;if(GZ)zoomCommit();const v=$('#viewer'),r=v.scrollTop/v.scrollHeight;if(f)V.fit=false,V.fitMode=null,V.scale=Math.min(6,Math.max(.2,V.scale*f));else V.fit=true,V.fitMode='w';fitScale();build();v.scrollTop=r*v.scrollHeight}
+function setFit(m){if(!V.doc)return;if(GZ)zoomCommit();const v=$('#viewer'),r=v.scrollTop/v.scrollHeight;V.fitMode=m;
   if(m==='w'||m==='p')V.fit=true;else{V.fit=false;V.scale=m==='a4'?793.7/V.base.width:1}
   fitScale();build();const d=pages()[V.cur-1];if(m==='p'&&d)v.scrollTop=d.offsetTop-12;else v.scrollTop=r*v.scrollHeight}
 /* keep the spot under the pointer fixed while the pages change size (pages are centred and have gaps, so plain scroll maths drifts) */
 function anchorAt(cx,cy){const v=$('#viewer');let best=null,bd=1e9;
-  for(const d of v.children){const r=d.getBoundingClientRect(),dy=cy<r.top?r.top-cy:cy>r.bottom?cy-r.bottom:0;if(dy<bd){bd=dy;best=d;if(!dy)break}}
+  const all=v.children,to=GZ?GZ.b:all.length;for(let i=GZ?GZ.a:0;i<to;i++){const d=all[i],r=d.getBoundingClientRect(),dy=cy<r.top?r.top-cy:cy>r.bottom?cy-r.bottom:0;if(dy<bd){bd=dy;best=d;if(!dy)break}}
   if(!best)return()=>{};const r=best.getBoundingClientRect(),fx=(cx-r.left)/(r.width||1),fy=(cy-r.top)/(r.height||1);
   return()=>{const q=best.getBoundingClientRect();v.scrollLeft+=q.left+fx*q.width-cx;v.scrollTop+=q.top+fy*q.height-cy}}
 function zoomAt(f,cx,cy){if(!V.doc)return;const v=$('#viewer'),old=V.scale,ns=Math.min(6,Math.max(.2,old*f));if(ns===old)return;
   const fix=anchorAt(cx,cy);V.fit=false;V.fitMode=null;V.scale=ns;fitScale();build();fix()}
 // A resize during form loading belongs to the upcoming first layout.
-function relayout(){if(V.doc&&V.fit&&$('#viewer')._doc===V.doc){const old=V.scale;fitScale();if(old!==V.scale)build()}}
-/* smooth pinch / Ctrl+wheel zoom: stretch pages live, redraw sharply once the gesture stops */
+function relayout(){if(GZ)zoomCommit();if(V.doc&&V.fit&&$('#viewer')._doc===V.doc){const old=V.scale;fitScale();if(old!==V.scale)build()}}
+/* ---------- smooth zoom and page moves ----------
+   While a zoom runs the pages are only stretched; they are laid out and drawn sharply once, when it
+   ends. A pinch follows the fingers (zoomLive); a wheel notch or a zoom button sets a size to reach
+   and the pages glide to it (zoomGlide), further notches moving the goal. In a long document only the
+   pages around the view take part: the others are set aside and a margin of the same height stands in
+   for them, so a step costs the same with 10 pages or 1000. */
+const calmMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const GZ_NEAR=40;
 let GZ=null;
+function zoomStart(){
+  const v=$('#viewer'),c=[...v.children],n=c.length,g=GZ={s0:V.scale,f:1,t:0,raf:0,to:0,a:0,b:n,up:0,down:0};
+  glideStop();
+  for(const d of c){clearHi(d);d._w0=parseFloat(d.style.width);d._h0=parseFloat(d.style.height)}
+  if(V.view!=='cont'||n<=GZ_NEAR*2+20)return;
+  g.gap=parseFloat(getComputedStyle(c[0]).marginBottom)||0;
+  g.a=Math.max(0,V.cur-1-GZ_NEAR);g.b=Math.min(n,V.cur+GZ_NEAR);
+  const st=v.scrollTop;
+  c.forEach((d,i)=>{if(i<g.a)g.up+=d._h0;else if(i>=g.b)g.down+=d._h0;else return;d.style.display='none'});
+  zoomPad(1);v.scrollTop=st;
+}
+function zoomPad(f){const g=GZ,c=$('#viewer').children;if(!g.up&&!g.down)return;
+  c[g.a].style.marginTop=g.up*f+g.a*g.gap+'px';c[g.b-1].style.marginBottom=g.down*f+(c.length-g.b+1)*g.gap+'px'}
+/* forget the zoom in progress and put the pages set aside back */
+function zoomDrop(){if(!GZ)return;const g=GZ,v=$('#viewer');GZ=null;clearTimeout(g.t);cancelAnimationFrame(g.raf);
+  if(g.up||g.down){for(const d of v.children){d.style.marginTop=d.style.marginBottom='';if(d.style.display==='none')d.style.display=''}}}
+function zoomStep(ns,cx,cy){
+  const v=$('#viewer'),g=GZ,nf=ns/g.s0;if(nf===g.f)return;
+  const fix=anchorAt(cx,cy);
+  for(let i=g.a;i<g.b;i++){const d=v.children[i];d.style.width=d._w0*nf+'px';d.style.height=d._h0*nf+'px';const c=d._c;if(c){c.style.width='100%';c.style.height='100%'}}
+  zoomPad(nf);g.f=nf;fix();$('#zv').textContent=Math.round(ns*100)+'%';
+}
+const zoomClamp=s=>Math.min(6,Math.max(.2,s));
 function zoomLive(f,cx,cy){
-  if(!V.doc)return;const v=$('#viewer'),R=v.getBoundingClientRect();
-  if(!GZ){GZ={s0:V.scale,f:1,t:0};[...v.children].forEach(d=>{clearHi(d);d._w0=parseFloat(d.style.width);d._h0=parseFloat(d.style.height)})}
-  const ns=Math.min(6,Math.max(.2,GZ.s0*GZ.f*f)),nf=ns/GZ.s0;
-  if(nf!==GZ.f){
-    const fix=anchorAt(cx,cy);
-    [...v.children].forEach(d=>{d.style.width=d._w0*nf+'px';d.style.height=d._h0*nf+'px';const c=d._c;if(c){c.style.width='100%';c.style.height='100%'}});
-    GZ.f=nf;fix();$('#zv').textContent=Math.round(ns*100)+'%';
-  }
+  if(!V.doc)return;if(!GZ)zoomStart();
+  cancelAnimationFrame(GZ.raf);GZ.raf=0;GZ.to=0;
+  zoomStep(zoomClamp(GZ.s0*GZ.f*f),cx,cy);
   clearTimeout(GZ.t);GZ.t=setTimeout(zoomCommit,180);
 }
-function zoomCommit(){
-  if(!GZ)return;const v=$('#viewer'),g=GZ;GZ=null;clearTimeout(g.t);
-  const sl=v.scrollLeft,st=v.scrollTop;V.fit=false;V.fitMode=null;V.scale=g.s0*g.f;fitScale();build();v.scrollLeft=sl;v.scrollTop=st;
+/* wait: how long after reaching the size the sharp redraw waits for another step (ms) */
+function zoomGlide(f,cx,cy,wait=0){
+  if(!V.doc)return;
+  if(calmMotion()){zoomLive(f,cx,cy);return}
+  if(!GZ)zoomStart();const g=GZ;clearTimeout(g.t);
+  g.to=zoomClamp((g.to||g.s0*g.f)*f);g.cx=cx;g.cy=cy;g.wait=wait;
+  if(g.raf)return;let last=performance.now();
+  const step=()=>{if(GZ!==g)return;const now=performance.now(),dt=Math.min(64,Math.max(1,now-last));last=now;
+    const cur=g.s0*g.f,left=Math.log(g.to/cur);
+    if(Math.abs(left)>.004){zoomStep(cur*Math.exp(left*(1-Math.exp(-dt/45))),g.cx,g.cy);g.raf=requestAnimationFrame(step);return}
+    zoomStep(g.to,g.cx,g.cy);g.raf=0;g.t=setTimeout(zoomCommit,g.wait)};
+  g.raf=requestAnimationFrame(step);
 }
+/* the zoom buttons and Ctrl+Plus / Minus: the middle of the view stays where it is */
+function zoomButton(f){const R=$('#viewer').getBoundingClientRect();zoomGlide(f,R.left+R.width/2,R.top+R.height/2,120)}
+function zoomCommit(){
+  if(!GZ)return;const v=$('#viewer'),g=GZ;if(g.to)zoomStep(g.to,g.cx,g.cy);
+  const sl=v.scrollLeft,st=v.scrollTop,s=g.to||g.s0*g.f;zoomDrop();V.fit=false;V.fitMode=null;V.scale=s;fitScale();build();v.scrollLeft=sl;v.scrollTop=st;
+}
+/* Short moves (next page, a screen down) glide; a far page is shown at once, so nobody waits for a
+   ride through the document. The glide gives way as soon as anything else scrolls the view. */
+let SG=null;
+function glideStop(){if(SG){cancelAnimationFrame(SG.raf);SG=null}}
+function glideTo(top,page=0,far=2.5){
+  const v=$('#viewer');top=Math.max(0,Math.min(top,v.scrollHeight-v.clientHeight));
+  if(calmMotion()||Math.abs(top-v.scrollTop)>v.clientHeight*far){glideStop();v.scrollTop=top;upd();return}
+  if(SG){SG.to=top;SG.page=page;return}
+  const g=SG={to:top,page,at:v.scrollTop,seen:v.scrollTop,doc:V.doc,raf:0};let last=performance.now();
+  const step=()=>{if(SG!==g)return;
+    if(g.doc!==V.doc||GZ||Math.abs(v.scrollTop-g.seen)>2){SG=null;return}
+    const now=performance.now(),dt=Math.min(64,Math.max(1,now-last));last=now;
+    g.at+=(g.to-g.at)*(1-Math.exp(-dt/50));if(Math.abs(g.to-g.at)<.8)g.at=g.to;
+    v.scrollTop=g.at;g.seen=v.scrollTop;if(g.at===g.to){SG=null;return}
+    g.raf=requestAnimationFrame(step)};
+  g.raf=requestAnimationFrame(step);
+}
+function glideBy(dy){const v=$('#viewer');if(GZ)zoomCommit();glideTo((SG?SG.to:v.scrollTop)+dy)}
+/* goTo for a person's own move: arrows, a page number, a thumbnail, a bookmark */
+function goSmooth(n){
+  if(!V.doc)return;if(GZ)zoomCommit();
+  if(V.view==='single'){goTo(n);return}
+  n=Math.min(V.doc.numPages,Math.max(1,n|0));window.RasmDesk?.remember?.(n);
+  /* the page next door glides even when it is much taller than the window (fit width on a wide screen) */
+  glideTo(pages()[n-1].offsetTop-8,n,Math.abs(n-V.cur)<=1?6:2.5)}
+/* the page a further "next page" counts from: the one being glided to, not the one passing by */
+const pageNow=()=>SG&&SG.page||V.cur;
+['wheel','touchstart','mousedown'].forEach(k=>$('#viewer').addEventListener(k,glideStop,{passive:true,capture:true}));
 
 /* ---------- sidebar ---------- */
 function clearSide(){
@@ -865,8 +937,8 @@ async function thumb(d){
   d._r=0;
 }
 function unthumb(d){if(d._u){URL.revokeObjectURL(d._u);d._u=null;d.firstChild.innerHTML=''}}
-$('#thumbs').onclick=e=>{const t=e.target.closest('.th');if(t)goTo(+t.dataset.n)};
-$('#outline').onclick=e=>{const t=e.target.closest('.ol');if(t&&+t.dataset.p>=0)goTo(+t.dataset.p+1)};
+$('#thumbs').onclick=e=>{const t=e.target.closest('.th');if(t)goSmooth(+t.dataset.n)};
+$('#outline').onclick=e=>{const t=e.target.closest('.ol');if(t&&+t.dataset.p>=0)goSmooth(+t.dataset.p+1)};
 document.querySelectorAll('#side .tabs button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('#side .tabs button').forEach(x=>x.classList.toggle('on',x===b));
   $('#thumbs').hidden=b.dataset.s!=='thumbs';$('#outline').hidden=b.dataset.s!=='outline';$('#hls').hidden=b.dataset.s!=='hls';ensureSide();if(b.dataset.s==='hls')hlBuild()});
@@ -1257,15 +1329,16 @@ window.addEventListener('drop',e=>{e.preventDefault();if($('#tools').open&&tt===
 
 /* ---------- toolbar + keys ---------- */
 $('#bOpen').onclick=pick;$('#eOpen').onclick=pick;$('#bSide').onclick=toggleSide;$('#bFind').onclick=showFind;
-$('#bZm').onclick=()=>zoom(1/1.2);$('#bZp').onclick=()=>zoom(1.2);$('#bFit').onclick=e=>{const b=e.currentTarget;if(!$('#pop').hidden){hidePop();return}if(!V.doc)return;
+$('#bZm').onclick=()=>zoomButton(1/1.2);$('#bZp').onclick=()=>zoomButton(1.2);$('#bFit').onclick=e=>{const b=e.currentTarget;if(!$('#pop').hidden){hidePop();return}if(!V.doc)return;
   const cur=V.fit?(V.fitMode==='p'?'p':'w'):V.fitMode||'',it=(k,t,h)=>'<button data-fit="'+k+'"><b>'+(cur===k?'✓ ':'')+t+'</b><small>'+h+'</small></button>';
   showPop(b,it('w','Fit width','Page fills the window width')+it('p','Fit page','Whole page visible at once')+(TOUCH?'':it('a4','A4 size','21 cm wide, like printed paper')+it('1','Actual size','100% · original PDF size'))+'<div class="sep"></div><button data-act="dark"><b>'+(document.body.classList.contains('dark')?'✓ ':'')+'Night mode</b><small>Dark pages for easier reading</small></button>'+(TOUCH&&!PHONE?'':'<button data-act="full"><b>'+(FS?'✓ ':'')+'Full screen</b><small>'+(PHONE?'Hide the bars · Back to leave':'F11 · Esc to leave')+'</small></button>')+'<button data-act="lang"><b>'+(LANG==='ar'?'English':'العربية')+'</b><small>Language · اللغة</small></button>'+
     (LIB&&V.src&&V.src._path?'<div class="sep"></div>'+(libOf(V.src._path)?'<button data-act="libin"><b>✓ In My Library</b><small>Open My Library</small></button>':'<button data-act="libadd"><b>Add to My Library</b><small>Keep track of where you stop</small></button>'):''))};
-$('#pg').onkeydown=e=>{if(e.key==='Enter'){goTo(+e.target.value);e.target.blur()}};
+$('#pg').onkeydown=e=>{if(e.key==='Enter'){goSmooth(+e.target.value);e.target.blur()}};
 $('#viewer').onscroll=()=>{cancelAnimationFrame(V.raf);V.raf=requestAnimationFrame(upd);schedHi();schedView()};
 window.addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();if(!V.doc||document.querySelector('dialog[open]'))return;
   const dy=e.deltaMode===1?e.deltaY*33:e.deltaY;
-  zoomLive(Math.abs(dy)>=50?(dy<0?1.1:1/1.1):Math.min(1.4,Math.max(1/1.4,Math.exp(-dy*.02))),e.clientX,e.clientY)},{passive:false,capture:true});
+  /* a wheel notch glides; a touchpad pinch comes in small steps and is followed as it is */
+  if(Math.abs(dy)>=50)zoomGlide(dy<0?1.1:1/1.1,e.clientX,e.clientY,180);else zoomLive(Math.min(1.4,Math.max(1/1.4,Math.exp(-dy*.02))),e.clientX,e.clientY)},{passive:false,capture:true});
 (function(){const v=$('#viewer');let pz=null,lx=0,ly=0;const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY),mid=t=>[(t[0].clientX+t[1].clientX)/2,(t[0].clientY+t[1].clientY)/2];
   v.addEventListener('touchstart',e=>{if(e.touches.length===2){dropDrag();pz=dist(e.touches);[lx,ly]=mid(e.touches)}},{passive:true});
   v.addEventListener('touchmove',e=>{if(pz&&e.touches.length===2){e.preventDefault();const d=dist(e.touches),[cx,cy]=mid(e.touches);
@@ -1300,8 +1373,8 @@ document.addEventListener('keydown',e=>{
       else if(V.sel){e.preventDefault();copySel()}
     }
     else if(k==='a'&&!inInput&&V.doc&&!document.querySelector('dialog[open]')){e.preventDefault();selectPage(V.cur)}
-    else if(!inInput&&(k==='+'||k==='=')){e.preventDefault();zoom(1.2)}
-    else if(!inInput&&k==='-'){e.preventDefault();zoom(1/1.2)}
+    else if(!inInput&&(k==='+'||k==='=')){e.preventDefault();zoomButton(1.2)}
+    else if(!inInput&&k==='-'){e.preventDefault();zoomButton(1/1.2)}
     else if(!inInput&&k==='0'){e.preventDefault();zoom(0)}
   }else if(e.key==='Escape'){if(!$('#findbar').hidden)hideFind();else clearSel()}
   else if(e.key==='F3'){e.preventDefault();hit(V.hi+(e.shiftKey?-1:1))}
@@ -2315,7 +2388,7 @@ async function openTab1(f,pwd){
 function closeDoc(){
   window.RasmDesk?.clear();
   clearTimeout(rpT);clearSide();
-  if(GZ){clearTimeout(GZ.t);GZ=null}
+  zoomDrop();
   Array.from(pages()).forEach(undraw);if(V.io)V.io.disconnect();V.io=null;
   for(const k of TABPIC.keys())releasePictures(k);
   viewer._doc=viewer._key=null;
@@ -2564,11 +2637,11 @@ document.addEventListener('mousemove',e=>{if(FS)document.body.classList.toggle('
     else if(!V.doc||e.ctrlKey||e.altKey)return;
     else if(e.key==='Home'){e.preventDefault();goTo(1)}
     else if(e.key==='End'){e.preventDefault();goTo(V.doc.numPages)}
-    else if(e.key==='PageDown'){e.preventDefault();if(V.view==='single'&&v.scrollTop+v.clientHeight>=v.scrollHeight-2)goTo(V.cur+1);else v.scrollBy({top:v.clientHeight*.9})}
-    else if(e.key==='PageUp'){e.preventDefault();if(V.view==='single'&&v.scrollTop<=1&&V.cur>1){goTo(V.cur-1);v.scrollTop=v.scrollHeight}else v.scrollBy({top:-v.clientHeight*.9})}
-    else if(e.key==='ArrowDown'&&V.selId==null){e.preventDefault();v.scrollBy({top:80})}
-    else if(e.key==='ArrowUp'&&V.selId==null){e.preventDefault();v.scrollBy({top:-80})}
-    else if((e.key==='ArrowRight'||e.key==='ArrowLeft')&&V.selId==null&&!e.shiftKey&&v.scrollWidth<=v.clientWidth+2){e.preventDefault();goTo(Math.min(V.doc.numPages,Math.max(1,V.cur+(e.key==='ArrowRight'?1:-1))))}
+    else if(e.key==='PageDown'){e.preventDefault();if(V.view==='single'&&v.scrollTop+v.clientHeight>=v.scrollHeight-2)goTo(V.cur+1);else glideBy(v.clientHeight*.9)}
+    else if(e.key==='PageUp'){e.preventDefault();if(V.view==='single'&&v.scrollTop<=1&&V.cur>1){goTo(V.cur-1);v.scrollTop=v.scrollHeight}else glideBy(-v.clientHeight*.9)}
+    else if(e.key==='ArrowDown'&&V.selId==null){e.preventDefault();glideBy(80)}
+    else if(e.key==='ArrowUp'&&V.selId==null){e.preventDefault();glideBy(-80)}
+    else if((e.key==='ArrowRight'||e.key==='ArrowLeft')&&V.selId==null&&!e.shiftKey&&v.scrollWidth<=v.clientWidth+2){e.preventDefault();goSmooth(Math.min(V.doc.numPages,Math.max(1,pageNow()+(e.key==='ArrowRight'?1:-1))))}
   });
   document.addEventListener('keyup',e=>{if(e.code==='Space'){space=false;B.classList.remove('pan')}});
   window.addEventListener('blur',()=>{space=false;B.classList.remove('pan')});
