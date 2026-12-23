@@ -1,11 +1,11 @@
-# Rasm publish result (2026-12-23T05:24:25Z, run 51255843748)
-- version 1.0.15, mode publish
-- installer sha256 355c9450c8a52ced5d0794992d69aa68dad55582536d15c27c34322eb8c9a47a
-- site overlay site-files-1.0.15.zip applied
+# Rasm publish result (2026-12-23T05:52:25Z, run 51260188155)
+- version 1.0.16, mode publish
+- installer sha256 7829f404a966e5040562d23e2450c151504d6cfb05166c358832be6461686de7
+- site overlay site-files-1.0.16.zip applied
 - token check: {"success":true,"status":"active","errors":[]}
 - Cloudflare account a7a3e5… and project rasm-pdf reachable
 - Cloudflare Pages rasm-pdf deployed
-- GitHub release v1.0.15 created (latest)
-- GitHub feed: 1.0.15, site feed: 1.0.15
-- site installer sha256 355c9450c8a52ced5d0794992d69aa68dad55582536d15c27c34322eb8c9a47a
-- PUBLISHED Rasm 1.0.15
+- GitHub release v1.0.16 created (latest)
+- GitHub feed: 1.0.16, site feed: 1.0.16
+- site installer sha256 7829f404a966e5040562d23e2450c151504d6cfb05166c358832be6461686de7
+- PUBLISHED Rasm 1.0.16

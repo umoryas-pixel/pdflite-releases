@@ -226,6 +226,7 @@ licUI();setInterval(licUI,6e5);addEventListener('focus',licUI);
 setTimeout(()=>{if(licStatus().state!=='licensed'){if(localStorage.pl_dev)licCheck();if(+localStorage.pl_wait>Date.now()-864e5&&!actTimer)startWait()}},4000);
 addEventListener('focus',()=>{if(+localStorage.pl_wait>Date.now()-864e5&&licStatus().state!=='licensed')licCheck()});
 const NEWS={
+  '1.0.16':['Compare: comments can be drawn on the Original as well as the Revised. Each goes to its own file, and Undo works across both.'],
   '1.0.15':['Comment while comparing: a cloud, text, a comment with an arrow or a highlight, drawn on the Revised. It is added to that file in its tab, with Undo, and saved only when you save.','Compare shows the comments of both files, also those not saved yet, with a button to hide them.','Rulers around the page, if you want them: the ruler button at the bottom turns them on, in mm, cm, inches, points or the scale of the drawing.'],
   '1.0.14':['Smoother to use: zoom with the buttons or Ctrl and the wheel glides instead of jumping, also in very long files, and the middle of the view or the spot under the pointer stays in place.','Next page, Page Down and the arrow keys glide; a far page still shows at once. In single page view one scroll turns one page.','Menus, windows and the side panel appear softly, and buttons answer the press.'],
   '1.0.13':['Compare starts from the files open in Rasm: two open files are compared at once, and each drawing is chosen from a list of the open files.'],
@@ -255,6 +256,7 @@ const NEWS={
    and a missing or damaged record say nothing. The record (rasm_ack) is its own, apart from the
    trial; the full notes are under Settings, Release notes. */
 const NEWS_AR={
+  '1.0.16':['المقارنة: صار التعليق ممكنًا على الملف الأصلي كما هو على المعدَّل، ويُضاف كل تعليق إلى ملفه، ويعمل التراجع في الاثنين.'],
   '1.0.15':['التعليق أثناء المقارنة: سحابة أو نص أو تعليق بسهم أو تظليل ترسمه على المعدَّل، فيُضاف إلى الملف في تبويبه مع إمكان التراجع، ولا يُحفظ إلا حين تحفظ.','المقارنة تعرض تعليقات الملفين، حتى التي لم تُحفظ بعد، مع زر لإخفائها.','مسطرتان حول الصفحة لمن أرادهما: يشغّلهما زر المسطرة في الأسفل، بالملّيمتر أو السنتيمتر أو البوصة أو النقطة أو بمقياس الرسم.'],
   '1.0.14':['استخدام أسلس: التكبير بالأزرار أو بـ Ctrl والعجلة يتدرّج بنعومة بدل القفز، حتى في الملفات الطويلة جدًا، ويبقى وسط الشاشة أو موضع المؤشر ثابتًا.','الصفحة التالية وPage Down والأسهم تنزلق بنعومة، والصفحة البعيدة تظهر فورًا كما كانت. وفي عرض الصفحة الواحدة تقلب التمريرة الواحدة صفحة واحدة.','القوائم والنوافذ واللوحة الجانبية تظهر بنعومة، والأزرار تستجيب للضغط.'],
   '1.0.13':['تبدأ المقارنة من الملفات المفتوحة في رسم: إن كان المفتوح ملفين قورنا فورًا، ويُختار كل مخطط من قائمة الملفات المفتوحة.'],
