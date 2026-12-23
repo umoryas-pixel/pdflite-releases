@@ -67,8 +67,8 @@
   let detailRev = 0, detailT = 0, diffT = 0;
   /* comments: the tool in hand, whether marks are shown, the tabs commented on in order (Undo goes
      back only over those, `redo` holds what it took back), comments on their way into their tab, the
-     shape being drawn and the text being typed */
-  const N = { tool: null, show: true, done: [], redo: [], wait: [], q: Promise.resolve(), op: null, ed: null, gen: 0 };
+     shape being drawn, the selected comment (side and id) and the text being typed */
+  const N = { tool: null, show: true, done: [], redo: [], wait: [], sel: null, click: null, q: Promise.resolve(), op: null, ed: null, gen: 0 };
 
   /* ---------- toolbar and panels ---------- */
   const bar = $('#cmpBar');
@@ -182,11 +182,12 @@
   }
   const local = (pane, e) => { const r = pane.getBoundingClientRect(); return { x: e.clientX - r.left - pane.clientLeft, y: e.clientY - r.top - pane.clientTop }; };
   /* the drawing the alignment controls act on: the selected layer, or the Revised with Both */
+  let shown = false; // from opening until everything is put away
   const tgt = () => (C.layer === 'o' ? 0 : 1);
 
   /* ---------- panes ---------- */
   function layout() {
-    N.ed?.(true); N.op = null;
+    N.ed?.(true); N.op = null; N.sel = null;
     const n = C.mode === 'pair' ? 2 : 1;
     sheets.className = 'cmp-' + C.mode; sheets.classList.toggle('overlay', C.mode !== 'pair');
     for (const s of sides) { s.layer.remove(); dropDetail(s); }
@@ -298,6 +299,7 @@
     const v = ++s.rev;
     if (N.ed?.side === s.i) N.ed(true);
     if (N.op?.s === s) N.op = null;
+    if (N.sel?.s === s) N.sel = null;
     s.pg = null; drawMarks();
     if (!s.doc) return;
     if (!s.page.checkValidity() || !s.page.value) { status.textContent = T('Check the page number'); return; }
@@ -525,20 +527,40 @@
   /* the app's own mark drawing asks V for the page size, the scale and the other marks: they are
      those of this sheet for the moment of the call, which never waits for anything */
   function asSheet(s, ann, cal, fn) {
-    const keep = { sizes: V.sizes, ann: V.ann, cal: V.cal }, sizes = []; sizes[s.last - 1] = [s.w, s.h];
-    Object.assign(V, { sizes, ann, cal });
+    const keep = { sizes: V.sizes, ann: V.ann, cal: V.cal, sel: V.sel }, sizes = []; sizes[s.last - 1] = [s.w, s.h];
+    Object.assign(V, { sizes, ann, cal, sel: null });
     try { return fn(); } finally { Object.assign(V, keep); }
   }
   const NOCAL = { def: null, pages: {} };
   const svgOf = (s, list, ann, cal) => asSheet(s, ann, cal, () => list.map(a => annEl(a, s.h)).join(''));
+  /* the marks a tab holds now; while tabs are being switched V still holds the other file */
+  const stateOf = s => { const t = tabOf(s); return t && (t === curTab && V.src === t.f ? V : t.snap); };
+  /* the marks of the page shown, with the changes made here that have not reached the tab yet */
+  function marksOf(s) {
+    const st = stateOf(s), t = tabOf(s); let l = st ? st.ann.filter(a => a.p === s.last) : [];
+    for (const w of N.wait) if (w.tab === t && w.a.p === s.last) {
+      if (w.id == null) l.push({ id: -1, ...w.a }); else l = w.del ? l.filter(a => a.id !== w.id) : l.map(a => (a.id === w.id ? w.a : a));
+    }
+    return l;
+  }
+  const selMark = () => (N.sel && N.show && N.sel.s.pg && marksOf(N.sel.s).find(a => a.id === N.sel.id)) || null;
+  function select(s, id) { N.sel = s ? { s, id } : null; drawSel(); }
+  /* the frame and handles, sized for the zoom of the pane */
+  function drawSel() {
+    const a = N.op?.edit ? N.op.now : selMark();
+    C.panes.forEach((pane, p) => pane.querySelectorAll('.cmpM>g.sel').forEach(g => {
+      const s = sides[+g.dataset.m]; if (!a || s !== N.sel.s) { g.innerHTML = ''; return; }
+      const M = Mside(s, p), st = stateOf(s); HK.scale = Math.hypot(M.a, M.b);
+      try { g.innerHTML = asSheet(s, st.ann, st.cal, () => selEl(a, s.h)); } finally { HK.scale = 0; }
+    }));
+  }
   function drawMarks() {
     C.panes.forEach((pane, p) => {
       let h = '';
       for (const s of C.mode === 'pair' ? [sides[p]] : sides) {
         if (!s.pg) continue;
-        const t = N.show && tabOf(s), st = t && (t === curTab && V.src === t.f ? V : t.snap), list = st ? st.ann.filter(a => a.p === s.last) : [];
-        for (const w of N.wait) if (t && w.tab === t && w.a.p === s.last) list.push({ id: -1, ...w.a }); // not in its tab yet
-        h += '<g data-m="' + s.i + '">' + (list.length ? svgOf(s, list, st.ann, st.cal) : '') + '</g><g data-m="' + s.i + '" class="new"></g>';
+        const st = N.show && stateOf(s), list = st ? marksOf(s) : [];
+        h += '<g data-m="' + s.i + '">' + (list.length ? svgOf(s, list, st.ann, st.cal) : '') + '</g><g data-m="' + s.i + '" class="new"></g><g data-m="' + s.i + '" class="sel"></g>';
       }
       pane.querySelector('svg.cmpM').innerHTML = h;
     });
@@ -546,7 +568,7 @@
   }
   function placeMarks() {
     C.panes.forEach((pane, p) => pane.querySelectorAll('.cmpM>g').forEach(g => g.setAttribute('transform', Mside(sides[+g.dataset.m], p).toString())));
-    N.ed?.place();
+    drawSel(); N.ed?.place();
   }
   function noteUI() {
     const on = sides.some(s => s.pg);
@@ -556,8 +578,7 @@
     sheets.classList.toggle('noting', !!N.tool);
   }
   function noteOff(quiet) {
-    N.gen++; N.ed?.(true);
-    if (N.op) { const s = N.op.s; N.op = null; drawNew(s, null); }
+    N.gen++; N.ed?.(true); opDrop(); select(null);
     if (!N.tool) return;
     N.tool = null; noteUI(); if (!quiet) say('');
   }
@@ -592,15 +613,31 @@
   /* adding, undo and redo run one after another: each may first bring another tab on screen */
   const inTurn = fn => (N.q = N.q.then(fn).catch(e => diag('compare-note', { e: String(e?.message || e).slice(0, 80) })));
   const front = async tab => curTab === tab || (TABS.includes(tab) && await openTab(tab.f) && curTab === tab);
+  /* a comment moved, resized or deleted here (del) changes in its tab as one step of its history */
+  function noteChange(s, a, del) {
+    const tab = tabOf(s), w = { a, tab, id: a.id, del }; N.wait.push(w); if (del) select(null); drawMarks();
+    return toTab(w, s.i, () => {
+      const i = V.ann.findIndex(x => x.id === a.id); if (i < 0) return;
+      pushUndo(); if (del) V.ann.splice(i, 1); else V.ann[i] = a;
+      if (V.selId === a.id) V.selId = null;
+      changed(a.p);
+    });
+  }
   function noteAdd(a, tab, i) {
     const w = { a, tab }; N.wait.push(w); drawMarks();
+    return toTab(w, i, () => { const n = addAnn(a); if (dialog.open && a.p === sides[i].last && SHAPES.has(a.type)) N.sel = { s: sides[i], id: n.id }; });
+  }
+  const SHAPES = new Set(['rect', 'hl', 'callout']); // a shape just made can be resized at once
+  /* brings the tab forward, makes the change there and notes it for Undo */
+  function toTab(w, i, change) {
+    const { tab, a } = w;
     return inTurn(async () => {
       let no = '';
       try {
         if (!(await front(tab))) no = NO_TAB(i);
         else {
           if (V.locked) no = 'The ' + NAMES[i] + ' is signed and locked. Comments cannot be added to it.';
-          else if (!licLocked) { addAnn(a); N.done.push(tab); N.redo = []; if (!dialog.open) goTo(a.p); }
+          else if (!licLocked) { change(); N.done.push(tab); N.redo = []; if (!dialog.open) goTo(a.p); }
         }
       } finally { N.wait.splice(N.wait.indexOf(w), 1); }
       if (!dialog.open) { if (no) toast(T(no), 5000); return; }
@@ -630,7 +667,7 @@
   }
   function noteMark(o) {
     const s = o.s, U = unit(s), a = { p: s.last, c: V.color }, r = [Math.min(o.a[0], o.b[0]), Math.min(o.a[1], o.b[1]), Math.max(o.a[0], o.b[0]), Math.max(o.a[1], o.b[1])];
-    if (o.k === 'cloud') return { ...a, type: 'rect', cloud: true, w: 2 * U * V.sz, r };
+    if (o.k === 'cloud') return { ...a, type: 'rect', cloud: true, w: U * V.lw, r };
     if (o.k === 'hl') return hlNew({ ...a, type: 'hl', rects: [r] });
     return { ...a, id: -1, type: 'arrow', fx: o.b[0], fy: o.b[1], tx: o.a[0], ty: o.a[1] }; // callout, while it is drawn
   }
@@ -638,8 +675,41 @@
     const g = sheets.querySelector('.cmpM>g.new[data-m="' + s.i + '"]'); if (!g) return;
     g.innerHTML = a ? svgOf(s, [{ id: -1, ...a }], [], NOCAL) : '';
   }
+  /* gives up what is being drawn or dragged */
+  function opDrop() { const o = N.op; if (!o) return; N.op = null; if (o.edit) drawMarks(); else drawNew(o.s, null); }
+  /* a comment, or a handle of the selected one, pressed at pt: from here it is dragged */
+  function editStart(e, p, pt) {
+    if (licLocked) return false;
+    const el = e.target.closest('.cmpM [data-h],.cmpM [data-id]'), g = el?.closest('[data-m]'); if (!g) return false;
+    const h = el.closest('[data-h]')?.dataset.h, s = sides[+g.dataset.m];
+    if (N.tool && !h) return false; // with a tool in hand a press on a comment starts a new one over it
+    if (!h) select(s, +el.closest('[data-id]').dataset.id);
+    const a = selMark(); if (!a) return false;
+    const k = h ? (h === '1' ? 'resize' : h) : a.type === 'callout' && !e.shiftKey ? 'cbox' : 'move';
+    N.op = { edit: k, s, p, a: notePt(s, p, pt), orig: a, now: a, x: e.clientX, y: e.clientY };
+    return true;
+  }
+  function editMove(o, e) {
+    if (o.now === o.orig && Math.hypot(e.clientX - o.x, e.clientY - o.y) < 3) return; // a click only selects
+    const q = notePt(o.s, o.p, local(C.panes[o.p], e)), st = stateOf(o.s);
+    o.now = asSheet(o.s, st.ann, st.cal, () => editMark(o.orig, o.edit, o.a, q, unit(o.s)));
+    const g = C.panes[o.p].querySelector('.cmpM>g[data-m="' + o.s.i + '"] [data-id="' + o.orig.id + '"]'); // only this comment is redrawn
+    if (g) g.outerHTML = svgOf(o.s, [o.now], st.ann, st.cal);
+    drawSel();
+  }
+  /* a click, not a drag, inside a shape selects it, as in the tab */
+  function clickEnd(e) {
+    const c = N.click; N.click = null;
+    if (!c || !N.show || licLocked || C.pick || Math.hypot(e.clientX - c.x, e.clientY - c.y) > 3) return;
+    const pt = local(C.panes[c.p], e);
+    for (const s of C.mode === 'pair' ? [sides[c.p]] : [...sides].reverse()) {
+      const st = s.pg && stateOf(s), id = st && asSheet(s, st.ann, st.cal, () => markAround(s.last, notePt(s, c.p, pt)));
+      if (id != null && id !== false) { select(s, id); return; }
+    }
+  }
   function noteEnd() {
     const o = N.op; N.op = null; if (!o) return;
+    if (o.edit) { if (JSON.stringify(o.now) !== JSON.stringify(o.orig)) noteChange(o.s, o.now); return; }
     const s = o.s, U = unit(s);
     const far = Math.hypot(o.a[0] - o.b[0], o.a[1] - o.b[1]), w = Math.abs(o.a[0] - o.b[0]), h = Math.abs(o.a[1] - o.b[1]);
     if (o.k === 'text') { noteText(s, o.p, o.a); return; }
@@ -685,6 +755,9 @@
     }
     if (C.pick) { pickAt(C.mode === 'pair' ? p : -1, pt); e.preventDefault(); return; }
     if (N.ed) { N.ed(true); e.preventDefault(); return; } // a click outside the text only finishes it
+    if (editStart(e, p, pt)) { pane.setPointerCapture?.(e.pointerId); pane.focus({ preventScroll: true }); e.preventDefault(); return; }
+    if (N.sel) select(null);
+    if (!N.tool && e.button === 0) N.click = { p, x: e.clientX, y: e.clientY };
     const ns = N.tool && noteSide(p);
     if (ns && ns.pg && tabOf(ns)) {
       const a = notePt(ns, p, pt); N.op = { k: N.tool, s: ns, p, a, b: a };
@@ -701,6 +774,7 @@
     pane.setPointerCapture?.(e.pointerId); pane.classList.add('drag'); e.preventDefault();
   });
   sheets.addEventListener('pointermove', e => {
+    if (N.op?.edit) { editMove(N.op, e); return; }
     if (N.op) { const o = N.op; o.b = notePt(o.s, o.p, local(C.panes[o.p], e)); if (o.k !== 'text') drawNew(o.s, noteMark(o)); return; }
     const d = C.drag; if (!d) return;
     const pane = C.panes[d.p]; if (!pane) return;
@@ -718,8 +792,8 @@
     drawGuides();
   });
   const up = () => { if (C.drag) { C.panes.forEach(p => p.classList.remove('drag')); C.drag = null; } };
-  sheets.addEventListener('pointerup', () => { if (N.op) noteEnd(); else up(); });
-  sheets.addEventListener('pointercancel', () => { if (N.op) { const s = N.op.s; N.op = null; drawNew(s, null); } up(); });
+  sheets.addEventListener('pointerup', e => { if (N.op) noteEnd(); else { up(); clickEnd(e); } });
+  sheets.addEventListener('pointercancel', () => { opDrop(); up(); });
   const touch = p => { if (C.act !== p) { C.act = p; place(); pagesUI(); } };
   sheets.addEventListener('click', e => {
     const b = e.target.closest('.cmpTools button'); if (!b) return;
@@ -728,7 +802,7 @@
   });
   /* double click: closer at that point, and back to the whole page when already closer */
   sheets.addEventListener('dblclick', e => {
-    const pane = e.target.closest('.cmpPane'); if (!pane || C.pick || e.target.closest('.cmpTools,.cmpEd,[data-h]') || N.tool) return;
+    const pane = e.target.closest('.cmpPane'); if (!pane || C.pick || e.target.closest('.cmpTools,.cmpEd,[data-h],.cmpM [data-id]') || N.tool) return;
     if (C.fitted) zoomAt(2.5, +pane.dataset.p, local(pane, e)); else fit('p');
   });
   /* wheel / touchpad pinch (ctrl+wheel) zoom the common view only; never a layer */
@@ -746,7 +820,8 @@
   const onKey = e => {
     if (e.key === 'Escape' && !menu.hidden) { closeMenu(true); e.preventDefault(); return; }
     if (e.key === 'Escape' && C.pick) { pickEnd(); say(''); e.preventDefault(); return; }
-    if (e.key === 'Escape' && N.op) { const s = N.op.s; N.op = null; drawNew(s, null); e.preventDefault(); return; }
+    if (e.key === 'Escape' && N.op) { opDrop(); e.preventDefault(); return; }
+    if (e.key === 'Escape' && selMark()) { select(null); e.preventDefault(); return; }
     if (e.key === 'Escape' && N.tool) { noteOff(); e.preventDefault(); return; }
     if (e.key === 'Escape' && C.full) { setFullCmp(false); e.preventDefault(); return; }
     if (e.key === 'F11') { setFullCmp(!C.full); e.preventDefault(); return; }
@@ -755,7 +830,7 @@
       /* these belong to the comments made here, never to the document behind the dialog */
       const k = /^Key[A-Z]$/.test(e.code || '') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) { noteStep(k === 'z' && !e.shiftKey); e.preventDefault(); e.stopPropagation(); return; }
-      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); return; }
+      if (e.key === 'Delete' || e.key === 'Backspace') { const a = !N.op && selMark(); if (a) noteChange(N.sel.s, a, true); e.preventDefault(); e.stopPropagation(); return; }
     }
     if (e.target.closest('input,select,textarea') || e.ctrlKey || e.altKey || e.metaKey) return;
     const layerKeys = !alignP.hidden || (C.mode !== 'pair' && C.layer !== 'both');
@@ -1015,6 +1090,7 @@
 
   $('#openCompare').onclick = () => {
     /* comparing is viewing: allowed after the trial ends (read-only mode) */
+    putAway(); shown = true;
     dialog.showModal(); layout(); renderFiles(); pagesUI();
     const chosen = sides.filter(s => s.desc);
     if (!chosen.length) {
@@ -1038,7 +1114,11 @@
     setSource(sides[0], b, { page: pb }); setSource(sides[1], a, { page: pa });
   };
   $('#closeCompare').onclick = () => dialog.close();
-  dialog.onclose = () => {
+  /* the close event comes a moment after closing: opened again before it, the comparison is put
+     away first, and the late event must not clear the new one */
+  dialog.onclose = () => { if (!dialog.open) putAway(); };
+  function putAway() {
+    if (!shown) return; shown = false;
     noteOff(true); closeMenu(); setFullCmp(false);
     { const s = N.done.length && sides.find(s => tabOf(s) === N.done[N.done.length - 1]); // the tab shows the page just commented on
       if (s && tabOf(s) === curTab && V.doc) goTo(s.last); }
@@ -1050,7 +1130,7 @@
     sheets.replaceChildren(); C.panes = []; C.diff = null; C.diffBox = null;
     if (C.pick) { const from = C.pickFrom; C.pick = null; C.pickFrom = null; if (from) C.mode = from; }
     C.drag = null;
-  };
+  }
   sides.forEach(s => (s.page.disabled = true));
   renderFiles(); alignInputs(); pagesUI();
 

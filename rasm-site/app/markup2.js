@@ -89,23 +89,25 @@ function measLenEl(a, ph) {
   };
   const _bbox = bboxOf;
   bboxOf = function (a) { if (a.type === 'poly' && a.pts && a.pts.length) { const b = shapeBoxOf(a), pad = (a.w || 1) / 2 + 2 * UN(a.p) + (a.cloud && isClosed(a) ? RasmAnnots.cloudOut(a, UN(a.p)) : 0); return [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad]; } return _bbox(a); };
+  const _selEl = selEl;
+  selEl = function (sel, ph) {
+    let o = _selEl(sel, ph); const U = UN(sel.p), H = handU(U);
+    const hnd = (k, x, y, cur) => { o += '<circle data-h="' + k + '" cx="' + f(x) + '" cy="' + f(ph - y) + '" r="' + f(5.5 * H) + '" fill="#fff" fill-opacity=".95" stroke="#2563eb" stroke-width="' + f(1.6 * U) + '" style="pointer-events:all;cursor:' + (cur || 'move') + '"/>'; };
+    if ((sel.type === 'poly' || sel.type === 'meas') && sel.pts) sel.pts.forEach((p, i) => hnd('v' + i, p[0], p[1], 'crosshair'));
+    if (sel.type === 'callout') {
+      const b = bboxOf(sel), x = b[0] - 9 * U, y = b[3] + 9 * U;
+      o += '<g data-h="all" style="pointer-events:all;cursor:move"><title>Move the whole callout</title><circle cx="' + f(x) + '" cy="' + f(ph - y) + '" r="' + f(7 * U) + '" fill="#2563eb"/><path d="M' + f(x - 4 * U) + ' ' + f(ph - y) + 'H' + f(x + 4 * U) + 'M' + f(x) + ' ' + f(ph - y - 4 * U) + 'V' + f(ph - y + 4 * U) + '" stroke="#fff" stroke-width="' + f(1.4 * U) + '"/></g>';
+    }
+    return o;
+  };
   const _inner = annInner;
   annInner = function (n, exp) {
     let o = _inner(n, exp); if (exp) return o;
     const ph = pageH(n), U = UN(n), D = M2.draft;
     if (D && D.n === n) {
       const pts = D.pts.concat([D.cur]);
-      o += annEl({ id: -1, type: 'poly', p: n, pts, closed: false, c: V.color, w: 2 * U * V.sz }, ph);
+      o += annEl({ id: -1, type: 'poly', p: n, pts, closed: false, c: V.color, w: U * V.lw }, ph);
       if (D.pts.length > 2) o += '<circle cx="' + f(D.pts[0][0]) + '" cy="' + f(ph - D.pts[0][1]) + '" r="' + f(5 * U) + '" fill="#fff" stroke="#2563eb" stroke-width="' + f(1.5 * U) + '"><title>Click here to close the shape</title></circle>';
-    }
-    const sel = V.selId != null ? V.ann.find(a => a.id === V.selId && a.p === n) : null;
-    if (sel) {
-      const hnd = (k, x, y, cur) => { o += '<circle data-h="' + k + '" cx="' + f(x) + '" cy="' + f(ph - y) + '" r="' + f(5.5 * U) + '" fill="#fff" fill-opacity=".95" stroke="#2563eb" stroke-width="' + f(1.6 * U) + '" style="pointer-events:all;cursor:' + (cur || 'move') + '"/>'; };
-      if ((sel.type === 'poly' || sel.type === 'meas') && sel.pts) sel.pts.forEach((p, i) => hnd('v' + i, p[0], p[1], 'crosshair'));
-      if (sel.type === 'callout') {
-        const b = bboxOf(sel), x = b[0] - 9 * U, y = b[3] + 9 * U;
-        o += '<g data-h="all" style="pointer-events:all;cursor:move"><title>Move the whole callout</title><circle cx="' + f(x) + '" cy="' + f(ph - y) + '" r="' + f(7 * U) + '" fill="#2563eb"/><path d="M' + f(x - 4 * U) + ' ' + f(ph - y) + 'H' + f(x + 4 * U) + 'M' + f(x) + ' ' + f(ph - y - 4 * U) + 'V' + f(ph - y + 4 * U) + '" stroke="#fff" stroke-width="' + f(1.4 * U) + '"/></g>';
-      }
     }
     return o;
   };
@@ -119,7 +121,7 @@ function polyFinish(close) {
   if (D.doc !== V.doc) { if (V.doc) paintAnn(D.n); return; }
   const pts = D.pts.filter((p, i, a) => !i || dist(p, a[i - 1]) > 1.5 / V.scale), closed = !!(close || D.closed);
   if (pts.length < (closed ? 3 : 2)) { paintAnn(D.n); toast(closed ? 'A polygon needs at least 3 points' : 'A polyline needs at least 2 points', 2500); return; }
-  const U = UN(D.n), a = addAnn({ type: 'poly', p: D.n, pts, closed, c: V.color, w: 2 * U * V.sz });
+  const U = UN(D.n), a = addAnn({ type: 'poly', p: D.n, pts, closed, c: V.color, w: U * V.lw });
   setTool('select'); selectAnn(a.id);
 }
 function polyCancel() { const D = M2.draft; M2.draft = null; if (D && V.doc) paintAnn(D.n); }
@@ -155,8 +157,7 @@ window.addEventListener('mousemove', e => {
   const d = pages()[o.n - 1]; if (!d) return;
   const p = ptOf(e, d, o.n), idx = V.ann.findIndex(a => a.id === o.id); if (idx < 0) return;
   o.moved = true; /* BUG-05: one history entry when the drag ends, not when it starts */
-  if (o.e === 'all') V.ann[idx] = moveAnn(o.orig, p[0] - o.p0[0], p[1] - o.p0[1]);
-  else { const i = +o.e.slice(1), pts = o.orig.pts.map(q => q.slice()); pts[i] = p; V.ann[idx] = { ...o.orig, pts }; }
+  V.ann[idx] = editMark(o.orig, o.e, o.p0, p, UN(o.n));
   paintAnn(o.n);
 });
 window.addEventListener('mouseup', () => { const o = M2.op; if (!o) return; M2.op = null; if (o.doc !== V.doc) return; editCommit(o); propSync(); });
@@ -233,14 +234,23 @@ function turnInto(a, k) {
 }
 
 /* ---------- right-click menu: what fits the place that was clicked ---------- */
-/* the inside of an unfilled shape is not a place to grab, but a right click there means the shape:
+/* the inside of an unfilled shape is not a place to grab, but a click there means the shape:
    the smallest one around the point, unless text is selected or the shape covers most of the page */
 function markAround(n, p) {
-  if (V.sel && V.sel.n === n) return null;
+  if (V.sel && V.sel.n === n && V.sel.a !== V.sel.b) return null;
   const area = b => (b[2] - b[0]) * (b[3] - b[1]), max = pageW(n) * pageH(n) * 0.4;
   const l = V.ann.filter(a => a.p === n && (isClosed(a) || a.type === 'pen')).map(a => [a.id, bboxOf(a)])
     .filter(([, b]) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3] && area(b) < max).sort((x, y) => area(x[1]) - area(y[1]));
   return l.length ? l[0][0] : null;
+}
+/* a plain click inside a shape selects it, as a click on its outline does; a drag there still selects text */
+{ let down = null;
+  viewer.addEventListener('mousedown', e => { down = e.button === 0 && V.tool === 'select' && !V.pending ? [e.clientX, e.clientY] : null; }, true);
+  viewer.addEventListener('click', e => {
+    const d = e.target.closest('.pg'), at = down; down = null;
+    if (!at || !d || e.detail > 1 || V.tool !== 'select' || V.selId != null || Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 3 || e.target.closest('.an [data-id],a,input,select,textarea,button,svg.axg')) return;
+    const n = +d.dataset.n, id = markAround(n, ptOf(e, d, n)); if (id != null) selectAnn(id);
+  });
 }
 /* while a shape is being drawn: how to end it */
 function drawMenu(item) {
@@ -260,6 +270,7 @@ function markMenu(item, row, n, a, ok) {
   const kinds = turnKinds(a), now = shapeKind(a);
   if (kinds.length) row('turn', 'Turn into', 'تحويل إلى', kinds.map(k => ({ k, en: k === 'ellipse' ? 'Circle / ellipse' : (SH[k] || TM[k])[0], ar: AR_K[k], icon: (SH[k] || TM[k])[1], on: k === now, fn: on(x => turnInto(x, k)) })));
   if (a.type !== 'img' && a.type !== 'redact' && a.type !== 'tedit') row('col', 'Colour', 'اللون', PAL.map(c => ({ k: c, en: c, ar: c, on: a.c === c, fn: on(() => setColor(c)) })));
+  if (LINED.test(a.type)) row('lw', 'Line thickness', 'سماكة الخط', [1, 2, 3, 4, 6, 8].map(w => ({ k: w, en: w + ' pt', ar: w + ' نقطة', html: lwSample(w), on: Math.abs(a.w / UN(a.p) - w) < 0.05, fn: on(() => setLw(w)) })));
   if (isClosed(a)) item('fill', a.fill ? 'Remove fill' : 'Fill with colour', a.fill ? 'إزالة التعبئة' : 'تعبئة باللون', on(x => setProp('fill', x.fill ? null : x.c)));
   if (a.type !== 'tedit' && a.type !== 'redact') {
     item('dup', 'Duplicate', 'تكرار', on(x => { const d = 14 * UN(n); markAdd(markCopy(moveAnn(x, d, -d))); }));
@@ -281,7 +292,7 @@ function pageMarkMenu(item, n, pos) {
 }
 /* one order for every source of items (this file, app.js, the quick actions), with lines between groups */
 const MENU_GROUPS = [['finish', 'close', 'back', 'cancel'], ['seltool'], ['copy', 'highlight', 'underline', 'strike', 'lookup', 'convert', 'inspect', 'url', 'openlink'],
-  ['edit', 'turn', 'col', 'fill'], ['dup', 'copymark', 'pin-note', 'front', 'behind'], ['pastemark', 'new', 'cloudhere'], ['sel', 'all', 'smart', 'pin'], ['find', 'ocr', 'rot'], ['share', 'actions'], ['delete']];
+  ['edit', 'turn', 'col', 'lw', 'fill'], ['dup', 'copymark', 'pin-note', 'front', 'behind'], ['pastemark', 'new', 'cloudhere'], ['sel', 'all', 'smart', 'pin'], ['find', 'ocr', 'rot'], ['share', 'actions'], ['delete']];
 function menuGroups(m) {
   const of = k => { const i = MENU_GROUPS.findIndex(g => g.includes(k)); return i < 0 ? MENU_GROUPS.length - 1.5 : i + MENU_GROUPS[i].indexOf(k) / 100; };
   const l = [...m.children].map((e, i) => [of(e.dataset.a), i, e]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);

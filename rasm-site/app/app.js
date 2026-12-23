@@ -21,7 +21,7 @@ const kb=n=>n>1048576?(n/1048576).toFixed(1)+' MB':Math.round(n/1024)+' KB';
 let toastT;function toast(m,ms,act){const t=$('#toast');clearTimeout(toastT);if(!m){t.hidden=true;return}t.textContent=m;if(act){const b=document.createElement('button');b.textContent=act.label;b.onclick=()=>{t.hidden=true;act.fn()};t.append(' ',b)}t.hidden=false;if(ms!==0)toastT=setTimeout(()=>t.hidden=true,ms||2500)}
 
 /* ---------- viewer ---------- */
-const V={ann:[],undo:[],nid:1,tool:'select',color:'#e11d48',sz:1,op:null,draft:null,pending:null,selId:null,cal:{def:null,pages:{}},src:null,calDraft:null,dirty:false,doc:null,native:false,sizes:null,base:null,scale:1,fit:true,io:null,tio:null,tasks:new Map(),cache:new Map(),sel:null,hits:[],hi:-1,cur:1,raf:0};
+const V={ann:[],undo:[],nid:1,tool:'select',color:'#e11d48',sz:1,lw:2,mw:1.6,op:null,draft:null,pending:null,selId:null,cal:{def:null,pages:{}},src:null,calDraft:null,dirty:false,doc:null,native:false,sizes:null,base:null,scale:1,fit:true,io:null,tio:null,tasks:new Map(),cache:new Map(),sel:null,hits:[],hi:-1,cur:1,raf:0};
 /* IA-01: every change bumps a revision, so a save knows whether it covers what is on screen */
 {let d=false;V.rev=0;Object.defineProperty(V,'dirty',{get(){return d},set(x){if(x)V.rev++;d=!!x},enumerable:true})}
 let pjReady=false;
@@ -226,6 +226,7 @@ licUI();setInterval(licUI,6e5);addEventListener('focus',licUI);
 setTimeout(()=>{if(licStatus().state!=='licensed'){if(localStorage.pl_dev)licCheck();if(+localStorage.pl_wait>Date.now()-864e5&&!actTimer)startWait()}},4000);
 addEventListener('focus',()=>{if(+localStorage.pl_wait>Date.now()-864e5&&licStatus().state!=='licensed')licCheck()});
 const NEWS={
+  '1.0.17':['Shapes: choose the line thickness from samples in the strip or with a right click on the shape; − and + make it thinner or thicker.','A shape just drawn can be resized at once from the squares and circles around it, also in the comparison. Pens and polygons can be resized too.','Undo and Redo are always in view at the top, beside Save.'],
   '1.0.16':['Compare: comments can be drawn on the Original as well as the Revised. Each goes to its own file, and Undo works across both.'],
   '1.0.15':['Comment while comparing: a cloud, text, a comment with an arrow or a highlight, drawn on the Revised. It is added to that file in its tab, with Undo, and saved only when you save.','Compare shows the comments of both files, also those not saved yet, with a button to hide them.','Rulers around the page, if you want them: the ruler button at the bottom turns them on, in mm, cm, inches, points or the scale of the drawing.'],
   '1.0.14':['Smoother to use: zoom with the buttons or Ctrl and the wheel glides instead of jumping, also in very long files, and the middle of the view or the spot under the pointer stays in place.','Next page, Page Down and the arrow keys glide; a far page still shows at once. In single page view one scroll turns one page.','Menus, windows and the side panel appear softly, and buttons answer the press.'],
@@ -256,6 +257,7 @@ const NEWS={
    and a missing or damaged record say nothing. The record (rasm_ack) is its own, apart from the
    trial; the full notes are under Settings, Release notes. */
 const NEWS_AR={
+  '1.0.17':['الأشكال: اختر سماكة الخط من عينات في الشريط أو بالنقر على الشكل بالزر الأيمن، وزرّا − و+ يرققانه أو يزيدانه سماكة.','يمكن تغيير حجم الشكل فور رسمه من المقابض حوله، وكذلك داخل المقارنة، وصار ذلك ممكنًا لخط القلم والمضلعات أيضًا.','زرّا التراجع والإعادة ظاهران دائمًا في الأعلى بجوار «حفظ».'],
   '1.0.16':['المقارنة: صار التعليق ممكنًا على الملف الأصلي كما هو على المعدَّل، ويُضاف كل تعليق إلى ملفه، ويعمل التراجع في الاثنين.'],
   '1.0.15':['التعليق أثناء المقارنة: سحابة أو نص أو تعليق بسهم أو تظليل ترسمه على المعدَّل، فيُضاف إلى الملف في تبويبه مع إمكان التراجع، ولا يُحفظ إلا حين تحفظ.','المقارنة تعرض تعليقات الملفين، حتى التي لم تُحفظ بعد، مع زر لإخفائها.','مسطرتان حول الصفحة لمن أرادهما: يشغّلهما زر المسطرة في الأسفل، بالملّيمتر أو السنتيمتر أو البوصة أو النقطة أو بمقياس الرسم.'],
   '1.0.14':['استخدام أسلس: التكبير بالأزرار أو بـ Ctrl والعجلة يتدرّج بنعومة بدل القفز، حتى في الملفات الطويلة جدًا، ويبقى وسط الشاشة أو موضع المؤشر ثابتًا.','الصفحة التالية وPage Down والأسهم تنزلق بنعومة، والصفحة البعيدة تظهر فورًا كما كانت. وفي عرض الصفحة الواحدة تقلب التمريرة الواحدة صفحة واحدة.','القوائم والنوافذ واللوحة الجانبية تظهر بنعومة، والأزرار تستجيب للضغط.'],
@@ -1504,7 +1506,7 @@ function annEl(a,ph){
   }
   return a.id>0?'<g data-id="'+a.id+'"'+(a.type==='text'||a.type==='callout'?' data-note=""':'')+'>'+o+'</g>':'<g>'+o+'</g>';
 }
-function shapeAnn(o,U){const w=2*U*V.sz,b={id:-1,p:o.n,c:V.color,w};
+function shapeAnn(o,U){const w=U*V.lw,b={id:-1,p:o.n,c:V.color,w};
   if(o.kind==='line'||o.kind==='arrow')return{...b,type:o.kind,fx:o.p0[0],fy:o.p0[1],tx:o.cur[0],ty:o.cur[1]};
   if(o.kind==='cloud'){b.cloud=true}
   return{...b,type:o.kind==='cloud'?'rect':o.kind,r:[Math.min(o.p0[0],o.cur[0]),Math.min(o.p0[1],o.cur[1]),Math.max(o.p0[0],o.cur[0]),Math.max(o.p0[1],o.cur[1])]}}
@@ -1516,13 +1518,35 @@ function draftAnn(n){
   const o=V.op,D=V.draft,U=UN(n);
   if(o&&o.n===n){
     if(o.k==='shape')return shapeAnn(o,U);
-    if(o.k==='pen')return{id:-1,type:'pen',p:n,pts:o.pts,c:V.color,w:2*U*V.sz};
+    if(o.k==='pen')return{id:-1,type:'pen',p:n,pts:o.pts,c:V.color,w:U*V.lw};
     if(o.k==='hlrect'){const r=[Math.min(o.p0[0],o.cur[0]),Math.min(o.p0[1],o.cur[1]),Math.max(o.p0[0],o.cur[0]),Math.max(o.p0[1],o.cur[1])];return{id:-1,type:mkType(),p:n,rects:[r],c:V.color}}
     if(o.k==='callout')return{id:-1,type:'arrow',p:n,fx:o.cur[0],fy:o.cur[1],tx:o.tip[0],ty:o.tip[1],c:V.color};
     if(o.k==='crop'||o.k==='redact')return{id:-1,type:o.k==='redact'?'redact':'cropbox',p:n,r:boxR(o)};
   }
-  if(D&&D.n===n)return{id:-1,type:'meas',kind:D.kind==='area'?'area':'len',p:n,pts:D.pts.concat([D.cur]),c:D.kind==='cal'?'#7c3aed':V.color,w:1.6*U*V.sz};
+  if(D&&D.n===n)return{id:-1,type:'meas',kind:D.kind==='area'?'area':'len',p:n,pts:D.pts.concat([D.cur]),c:D.kind==='cal'?'#7c3aed':V.color,w:U*V.mw};
   return null;
+}
+/* the size of handles in page units: never under 7 pixels on screen, so a large sheet shown small
+   can still be handled. `scale`: pixels per point, given by the comparison, which has its own view */
+const HK={scale:0};
+const handU=U=>Math.max(U,7/6/(HK.scale||V.scale||1));
+/* the frame and handles of the selected mark */
+function selEl(sel,ph){
+    const b=bboxOf(sel),U=UN(sel.p),pd=3*U,H=handU(U);let o='';
+    o+='<rect x="'+f(b[0]-pd)+'" y="'+f(ph-b[3]-pd)+'" width="'+f(b[2]-b[0]+2*pd)+'" height="'+f(b[3]-b[1]+2*pd)+'" fill="none" stroke="#2563eb" stroke-width="'+f(1.2*U)+'" stroke-dasharray="'+f(4*U)+'" style="pointer-events:none"/>';
+    if(sel.type==='img')o+='<circle data-h="1" cx="'+f(b[2]+pd)+'" cy="'+f(ph-b[1]+pd)+'" r="'+f(5*H)+'" fill="#2563eb" style="pointer-events:all;cursor:nwse-resize"/>';
+    if(sel.type==='callout'){const m=tm(sel);o+='<circle data-h="tip" cx="'+f(sel.tx)+'" cy="'+f(ph-sel.ty)+'" r="'+f(6*H)+'" fill="#fff" fill-opacity=".9" stroke="#2563eb" stroke-width="'+f(1.6*U)+'" style="pointer-events:all;cursor:move"/>'+
+      '<rect data-h="cres" x="'+f(sel.x+m.w-4*U)+'" y="'+f(ph-sel.y+m.h-4*U)+'" width="'+f(8*U)+'" height="'+f(8*U)+'" fill="#2563eb" stroke="#fff" stroke-width="'+f(U)+'" style="pointer-events:all;cursor:nwse-resize"><title>'+esc(LANG==='ar'?'تغيير حجم مربع النص':'Resize the text box')+'</title></rect>'}
+    const hnd=(k,x,y,cur)=>{o+='<circle data-h="'+k+'" cx="'+f(x)+'" cy="'+f(ph-y)+'" r="'+f(6*H)+'" fill="#fff" fill-opacity=".9" stroke="#2563eb" stroke-width="'+f(1.6*U)+'" style="pointer-events:all;cursor:'+(cur||'move')+'"/>'};
+    if(sel.type==='line'||sel.type==='arrow'){hnd('tip',sel.tx,sel.ty);hnd('from',sel.fx,sel.fy)}
+    if(sel.type==='rect'||sel.type==='ellipse'){const r=sel.r;[[r[0],r[1]],[r[2],r[1]],[r[2],r[3]],[r[0],r[3]]].forEach((q,i)=>hnd('c'+i,q[0],q[1],i%2?'nwse-resize':'nesw-resize'));
+      /* the middle of a side, when there is room between the corners */
+      const cx=(r[0]+r[2])/2,cy=(r[1]+r[3])/2;if(r[2]-r[0]>40*H){hnd('e0',cx,r[1],'ns-resize');hnd('e2',cx,r[3],'ns-resize')}if(r[3]-r[1]>40*H){hnd('e1',r[2],cy,'ew-resize');hnd('e3',r[0],cy,'ew-resize')}}
+    /* a pen stroke, polyline or polygon is made bigger or smaller as a whole from squares around it */
+    if(sel.type==='pen'||sel.type==='poly'){const g=8*H;[[b[0]-g,b[1]-g],[b[2]+g,b[1]-g],[b[2]+g,b[3]+g],[b[0]-g,b[3]+g]].forEach((q,i)=>{o+='<rect data-h="q'+i+'" x="'+f(q[0]-5*H)+'" y="'+f(ph-q[1]-5*H)+'" width="'+f(10*H)+'" height="'+f(10*H)+'" fill="#2563eb" stroke="#fff" stroke-width="'+f(H)+'" style="pointer-events:all;cursor:'+(i%2?'nwse-resize':'nesw-resize')+'"/>'})}
+    /* a highlight, underline or strikethrough is made bigger or smaller from its corners */
+    if(sel.rects&&sel.rects.length){[[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]].forEach((q,i)=>hnd('q'+i,q[0]+(i===0||i===3?-pd:pd),q[1]+(i<2?-pd:pd)))}
+  return o;
 }
 function annInner(n,exp){
   const ph=pageH(n);let o='';
@@ -1530,23 +1554,14 @@ function annInner(n,exp){
   if(exp)return o;
   const dr=draftAnn(n);if(dr)o+=annEl(dr,ph);
   const sel=V.selId!=null?V.ann.find(a=>a.id===V.selId&&a.p===n):null;
-  if(sel){const b=bboxOf(sel),U=UN(n),pd=3*U;
-    o+='<rect x="'+f(b[0]-pd)+'" y="'+f(ph-b[3]-pd)+'" width="'+f(b[2]-b[0]+2*pd)+'" height="'+f(b[3]-b[1]+2*pd)+'" fill="none" stroke="#2563eb" stroke-width="'+f(1.2*U)+'" stroke-dasharray="'+f(4*U)+'" style="pointer-events:none"/>';
-    if(sel.type==='img')o+='<circle data-h="1" cx="'+f(b[2]+pd)+'" cy="'+f(ph-b[1]+pd)+'" r="'+f(5*U)+'" fill="#2563eb" style="pointer-events:all;cursor:nwse-resize"/>';
-    if(sel.type==='callout'){const m=tm(sel);o+='<circle data-h="tip" cx="'+f(sel.tx)+'" cy="'+f(ph-sel.ty)+'" r="'+f(6*U)+'" fill="#fff" fill-opacity=".9" stroke="#2563eb" stroke-width="'+f(1.6*U)+'" style="pointer-events:all;cursor:move"/>'+
-      '<rect data-h="cres" x="'+f(sel.x+m.w-4*U)+'" y="'+f(ph-sel.y+m.h-4*U)+'" width="'+f(8*U)+'" height="'+f(8*U)+'" fill="#2563eb" stroke="#fff" stroke-width="'+f(U)+'" style="pointer-events:all;cursor:nwse-resize"><title>'+esc(LANG==='ar'?'تغيير حجم مربع النص':'Resize the text box')+'</title></rect>'}
-    const hnd=(k,x,y)=>{o+='<circle data-h="'+k+'" cx="'+f(x)+'" cy="'+f(ph-y)+'" r="'+f(6*U)+'" fill="#fff" fill-opacity=".9" stroke="#2563eb" stroke-width="'+f(1.6*U)+'" style="pointer-events:all;cursor:move"/>'};
-    if(sel.type==='line'||sel.type==='arrow'){hnd('tip',sel.tx,sel.ty);hnd('from',sel.fx,sel.fy)}
-    if(sel.type==='rect'||sel.type==='ellipse'){const r=sel.r;[[r[0],r[1]],[r[2],r[1]],[r[2],r[3]],[r[0],r[3]]].forEach((q,i)=>hnd('c'+i,q[0],q[1]))}
-    /* a highlight, underline or strikethrough is made bigger or smaller from its corners */
-    if(sel.rects&&sel.rects.length){[[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]].forEach((q,i)=>hnd('q'+i,q[0]+(i===0||i===3?-pd:pd),q[1]+(i<2?-pd:pd)))}}
+  if(sel)o+=selEl(sel,ph);
   return o;
 }
 function paintAnn(n){hlSoon();const d=pages()[n-1];if(!d)return;const s=d.querySelector('.an');if(s)s.innerHTML=annInner(n,false)}
 function paintAnnAll(){const set=new Set(V.ann.map(a=>a.p));if(V.draft)set.add(V.draft.n);set.forEach(paintAnn)}
 
 /* model operations */
-function updateHistoryUi(){$('#bUndo').disabled=!(V.undo&&V.undo.length);$('#bRedo').disabled=!(V.redo&&V.redo.length);$('#bDel').hidden=V.selId==null}
+function updateHistoryUi(){$('#bUndo').disabled=!(V.undo&&V.undo.length);$('#bRedo').disabled=!(V.redo&&V.redo.length);$('#bDel').hidden=V.selId==null;if(V.doc)syncSz()}
 /* BUG-05: one history entry per change. A drag (moving or reshaping a mark) is a transaction: it
    changes only the mark while it runs; when it ends, one entry is added if the mark really changed
    (histCommit), and nothing at all otherwise. Cancelling it (Esc, a lost window or pointer, another
@@ -1560,7 +1575,7 @@ const histSnap=cal=>JSON.stringify(cal?{ann:V.ann,cal:V.cal}:V.ann);
 function histPut(s){const o=JSON.parse(s);if(Array.isArray(o)){V.ann=o;return false}V.ann=o.ann;V.cal=o.cal;return true}
 function pushUndo(cal){histCommit(histSnap(cal===true))}
 /* the edit ops of the Select tool; their kinds are never used for creating marks or for crop */
-const EDIT_KINDS=/^(move|cbox|cres|resize|tip|from|c[0-3]|q[0-3])$/;
+const EDIT_KINDS=/^(move|cbox|cres|resize|tip|from|[ceq][0-3])$/;
 function editBegin(k,n,p0,a){return{k:'edit',e:k,n,p0,orig:a,before:JSON.stringify(V.ann),moved:false,doc:V.doc}}
 /* puts a mark being dragged back as it was; the history stacks were never touched */
 function editRestore(o){if(!o||o.k!=='edit'||o.doc!==V.doc)return;const i=V.ann.findIndex(a=>a.id===o.orig.id);if(i>=0&&V.ann[i]!==o.orig){V.ann[i]=o.orig;paintAnn(o.n)}}
@@ -1585,15 +1600,34 @@ function redo(){
 }
 function selectAnn(id){if(id!=null)clearSel();const old=V.ann.find(a=>a.id===V.selId);V.selId=id;if(old)paintAnn(old.p);const n=V.ann.find(a=>a.id===id);if(n)paintAnn(n.p);updateHistoryUi();if(typeof syncSz==='function')syncSz()}
 function delSel(){const a=V.ann.find(x=>x.id===V.selId);if(!a)return;pushUndo();V.ann=V.ann.filter(x=>x!==a);V.selId=null;changed(a.p)}
-/* corner i (0 bottom-left, 1 bottom-right, 2 top-right, 3 top-left) of a highlight, underline or
-   strikethrough dragged by dx, dy: every part of it keeps its place inside the whole box, so a
-   highlight over several lines grows or shrinks as one. The opposite corner stays put, and the box
-   never turns inside out or gets thinner than 2 points. */
-function rectsResize(a,i,dx,dy,U){const r=a.rects,b=[Math.min(...r.map(x=>x[0])),Math.min(...r.map(x=>x[1])),Math.max(...r.map(x=>x[2])),Math.max(...r.map(x=>x[3]))],m=2*U,n=b.slice();
+/* a box after its corner (0 bottom-left, 1 bottom-right, 2 top-right, 3 top-left) is dragged by
+   dx, dy: the opposite corner stays, and it never turns inside out or gets thinner than m */
+function boxDrag(b,i,dx,dy,m){const n=b.slice();
   if(i===0||i===3)n[0]=Math.min(b[0]+dx,b[2]-m);else n[2]=Math.max(b[2]+dx,b[0]+m);
-  if(i<2)n[1]=Math.min(b[1]+dy,b[3]-m);else n[3]=Math.max(b[3]+dy,b[1]+m);
+  if(i<2)n[1]=Math.min(b[1]+dy,b[3]-m);else n[3]=Math.max(b[3]+dy,b[1]+m);return n}
+/* a highlight over several lines, a pen stroke or a polygon grows or shrinks as one: every part
+   keeps its place inside the whole box */
+function partsResize(a,i,dx,dy,U){
+  const ps=a.pts||a.rects.flatMap(r=>[[r[0],r[1]],[r[2],r[3]]]),xs=ps.map(p=>p[0]),ys=ps.map(p=>p[1]),b=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)],n=boxDrag(b,i,dx,dy,2*U);
   const sx=(n[2]-n[0])/Math.max(1e-6,b[2]-b[0]),sy=(n[3]-n[1])/Math.max(1e-6,b[3]-b[1]),X=x=>n[0]+(x-b[0])*sx,Y=y=>n[1]+(y-b[1])*sy;
-  return{...a,rects:r.map(q=>[X(q[0]),Y(q[1]),X(q[2]),Y(q[3])])}}
+  return a.pts?{...a,pts:a.pts.map(p=>[X(p[0]),Y(p[1])])}:{...a,rects:a.rects.map(q=>[X(q[0]),Y(q[1]),X(q[2]),Y(q[3])])}}
+/* a mark after its handle k was dragged from p0 to p (the whole mark with "move" and "all") */
+function editMark(a,k,p0,p,U){
+  const dx=p[0]-p0[0],dy=p[1]-p0[1];
+  if(k==='move'||k==='all')return moveAnn(a,dx,dy);
+  if(k==='cbox')return{...a,x:a.x+dx,y:a.y+dy};
+  if(k==='cres'){const m=tm(a);return{...a,bw:Math.max(a.size*2.5,m.w+dx),bh:Math.max(a.size*1.85,m.h-dy)}}
+  if(k==='tip')return{...a,tx:a.tx+dx,ty:a.ty+dy};
+  if(k==='from')return{...a,fx:a.fx+dx,fy:a.fy+dy};
+  if(k==='resize'){const w=Math.max(8*U,a.w+dx),h=w*a.h/a.w;return{...a,w,h,y:a.y+a.h-h}}
+  const i=+k.slice(1);
+  if(k[0]==='v'){const pts=a.pts.map(q=>q.slice());pts[i]=p;return{...a,pts}}
+  if(k[0]==='q')return partsResize(a,i,dx,dy,U);
+  /* a corner or the middle of a side of a rectangle, cloud or ellipse */
+  const r=a.r.slice(),c=k[0]==='c';
+  if(c?i===0||i===3:i===3)r[0]+=dx;else if(c||i===1)r[2]+=dx;
+  if(c?i<2:i===0)r[1]+=dy;else if(c||i===2)r[3]+=dy;
+  return{...a,r:[Math.min(r[0],r[2]),Math.min(r[1],r[3]),Math.max(r[0],r[2]),Math.max(r[1],r[3])]}}
 function moveAnn(a,dx,dy){if(a.type==='tedit')return a;/* a text edit stays on its line */const b={...a};
   if(a.rects)b.rects=a.rects.map(r=>[r[0]+dx,r[1]+dy,r[2]+dx,r[3]+dy]);
   if(a.pts)b.pts=a.pts.map(p=>[p[0]+dx,p[1]+dy]);
@@ -1723,7 +1757,7 @@ function setTool(t){window.RasmDesk?.stopArea?.();V.tool=t;cancelCapture();V.pen
   if(TM[t]){lastTM=t;const bh=document.querySelector('#mk [data-tool="hl"]'),ic=bh&&bh.querySelector('.ic'),lb=bh&&bh.querySelector('.lb');if(ic)ic.innerHTML=TM[t][1];if(lb)lb.textContent=TM[t][0]}
   if(SH[t]){const ic=$('#bShape .ic');if(ic)ic.innerHTML=SH[t][1]}
  
-  $('#bMeas').classList.toggle('on',['len','area','cal','count'].includes(t));$('#bShape').classList.toggle('on',!!SH[t]);hidePop();if(V.doc)paintAnnAll()}
+  $('#bMeas').classList.toggle('on',['len','area','cal','count'].includes(t));$('#bShape').classList.toggle('on',!!SH[t]);hidePop();if(V.doc){paintAnnAll();syncSz()}}
 /* a signature or stamp waiting to be placed belongs to the document it was chosen for: it is never
    placed on another one (tab switch, document closed meanwhile) */
 function startPending(o){if(!V.doc)return;setTool('select');V.pending=Object.assign({},o,{doc:V.src});$('#viewer').classList.add('pend');toast('Click on the page to place it',3500)}
@@ -1734,13 +1768,16 @@ function placePending(n,p){const o=V.pending;V.pending=null;$('#viewer').classLi
   const a=addAnn({type:'img',p:n,x:p[0]-w/2,y:p[1]-h/2,w,h,src:o.src,kind:o.kind||'',label:o.label||''});selectAnn(a.id)}
 document.querySelectorAll('#mk [data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
 if(TOUCH){const _st=setTool;setTool=function(t){_st(t);const b=document.querySelector('#mk button.on');if(b&&document.body.classList.contains('mkon'))b.scrollIntoView({block:'nearest',inline:'nearest'})}}
+/* tools whose shape stays selected when drawn: what is chosen next is for it and for the ones after it */
+const SHAPE_TOOLS=/^(line|arrow|rect|ellipse|cloud)$/;
+const styled=()=>V.ann.find(x=>x.id===V.selId);
 function setColor(c){V.color=c;document.documentElement.style.setProperty('--cc',c);
-  const a=V.ann.find(x=>x.id===V.selId);if(a&&a.type!=='img'){pushUndo();V.ann[V.ann.indexOf(a)]={...a,c};changed(a.p)}}
+  const a=styled();if(a&&a.type!=='img'){pushUndo();V.ann[V.ann.indexOf(a)]={...a,c};changed(a.p)}}
 $('#mk .swg').innerHTML='<button id="bCol" title="Colour"><i></i></button>';setColor(V.color);
 const PAL=['#e11d48','#f97316','#f59e0b','#16a34a','#2563eb','#7c3aed','#111111','#6b7280'];
 $('#bCol').onclick=e=>{const b=e.currentTarget;if(!$('#pop').hidden){hidePop();return}
   showPop(b,'<div class="crow">'+PAL.map(c=>'<button class="csw'+(c===V.color?' on':'')+'" data-c="'+c+'" style="background:'+c+'" title="'+c+'"></button>').join('')+'</div><label class="cust">Custom <input type="color" value="'+(/^#[0-9a-f]{6}$/i.test(V.color)?V.color:'#e11d48')+'"></label>')};
-$('#pop').addEventListener('change',e=>{if(e.target.type==='color')setColor(e.target.value);else if(e.target.id==='szIn')setSz(e.target.value)});
+$('#pop').addEventListener('change',e=>{if(e.target.type==='color')setColor(e.target.value);else if(e.target.id==='szIn')setSz(e.target.value);else if(e.target.id==='lwIn')setLw(e.target.value)});
 $('#bShape').onclick=e=>{const b=e.currentTarget;if(!$('#pop').hidden){hidePop();return}
   showPop(b,Object.keys(SH).map(k=>'<button data-sh="'+k+'">'+icon(SH[k][1])+SH[k][0]+'</button>').join(''))};
 [['#mk [data-tool="select"]','select'],['#mk [data-tool="hl"]','hl'],['#mk [data-tool="pen"]','pen'],['#mk [data-tool="text"]','text'],['#mk [data-tool="callout"]','callout'],['#bShape','shape'],['#bMeas','meas'],['#bStamp','stamp'],['#bSign','sign']]
@@ -1750,17 +1787,34 @@ $('#bShape').onclick=e=>{const b=e.currentTarget;if(!$('#pop').hidden){hidePop()
     if(TM[V.tool])showPop(bh,Object.keys(TM).map(k=>'<button data-tm="'+k+'">'+icon(TM[k][1])+TM[k][0]+'</button>').join(''));
     else setTool(lastTM)}}
 const SZ0=14,szMin=4,szMax=120;
-function annSizeNum(a){const U=UN(a.p);if(a.type==='text'||a.type==='callout')return Math.round(a.size/U);if(a.type==='count')return Math.round(a.r/(7*U)*SZ0);if(a.type==='meas')return Math.round(a.w/(1.6*U)*SZ0);if(a.w&&a.type!=='img'&&a.type!=='hl'&&a.type!=='ul'&&a.type!=='st')return Math.round(a.w/(2*U)*SZ0);return null}
-function curSzNum(){const a=V.ann.find(x=>x.id===V.selId);const n=a?annSizeNum(a):null;return n!=null?n:Math.round(V.sz*SZ0)}
-function setSz(n){n=Math.max(szMin,Math.min(szMax,Math.round(+n)||SZ0));const a=V.ann.find(x=>x.id===V.selId);
+function annSizeNum(a){const U=UN(a.p);if(a.type==='text'||a.type==='callout')return Math.round(a.size/U);if(a.type==='count')return Math.round(a.r/(7*U)*SZ0);return null}
+function curSzNum(){const a=styled();const n=a?annSizeNum(a):null;return n!=null?n:Math.round(V.sz*SZ0)}
+function setSz(n){n=Math.max(szMin,Math.min(szMax,Math.round(+n)||SZ0));const a=styled();
   if(a&&annSizeNum(a)!=null){const U=UN(a.p),k=n/SZ0;let u;
-    if(a.type==='text'||a.type==='callout')u={size:n*U};else if(a.type==='count')u={r:7*U*k};else if(a.type==='meas')u={w:1.6*U*k};else u={w:2*U*k};
+    if(a.type==='text'||a.type==='callout')u={size:n*U};else u={r:7*U*k};
     pushUndo();V.ann[V.ann.indexOf(a)]={...a,...u};changed(a.p)}
   else V.sz=n/SZ0;
   $('#bSz').textContent=n;const i=$('#szIn');if(i)i.value=n}
-function syncSz(){$('#bSz').textContent=curSzNum()}
+/* the thickness of lines, in points on a page of ordinary size (as every mark, it grows with a large
+   sheet). It is kept apart from the size of text: a thin line must not make the next note small */
+const LINED=/^(pen|line|arrow|rect|ellipse|cloud|poly|polyline|polygon|meas|len|area)$/,lwMin=.25,lwMax=24;
+const LWS=[.5,1,1.5,2,3,4,6,8,12],LW_STEPS=[.25,.5,.75,1,1.5,2,2.5,3,4,5,6,8,10,12,16,20,24];
+const lineMode=()=>{const a=styled();return LINED.test(a?a.type:V.tool)};
+const lwKey=k=>/^(meas|len|area)$/.test(k)?'mw':'lw';
+function curLw(){const a=styled();return Math.round((a?(a.w||0)/UN(a.p):V[lwKey(V.tool)])*100)/100}
+function setLw(v){v=Math.max(lwMin,Math.min(lwMax,+v||curLw()));const a=styled();
+  if(!a||SHAPE_TOOLS.test(V.tool))V[lwKey(V.tool)]=v;
+  if(a&&LINED.test(a.type)&&curLw()!==v){pushUndo();V.ann[V.ann.indexOf(a)]={...a,w:v*UN(a.p)};changed(a.p)}
+  syncSz();const i=$('#lwIn');if(i)i.value=v}
+/* one step thicker or thinner: the size of text and counts goes by its own steps */
+function stepSz(d){
+  if(lineMode()){const v=curLw(),l=LW_STEPS.filter(x=>d>0?x>v+.01:x<v-.01);if(l.length)setLw(d>0?l[0]:l[l.length-1]);return}
+  const n=curSzNum();setSz(n+d*(n>=36?4:n>=14?2:1))}
+const lwSample=v=>'<i class="lws" style="height:'+Math.max(1,Math.min(12,v))+'px"></i>';
+function syncSz(){const b=$('#bSz');if(lineMode()){const v=curLw();b.innerHTML=lwSample(v)+'<span>'+v+'</span>'}else b.textContent=curSzNum()}
 $('#bSz').onclick=e=>{const b=e.currentTarget;if(!$('#pop').hidden){hidePop();return}
-  const n=curSzNum();showPop(b,'<div class="szp"><button data-sz="-1">\u2212</button><input id="szIn" type="number" min="'+szMin+'" max="'+szMax+'" value="'+n+'"><button data-sz="1">+</button></div><div class="szp">'+[8,10,12,14,18,24,36].map(v=>'<button data-sz="='+v+'">'+v+'</button>').join('')+'</div><div class="note">'+(V.selId?'Changes the selected mark':'Size of new marks')+'</div>')};
+  if(lineMode()){const v=curLw();showPop(b,'<div class="szp"><button data-sz="-1" aria-label="Thinner line">\u2212</button><input id="lwIn" type="number" min="'+lwMin+'" max="'+lwMax+'" step="0.25" value="'+v+'" aria-label="Line thickness"><button data-sz="1" aria-label="Thicker line">+</button></div><div class="lwp">'+LWS.map(w=>'<button data-lw="'+w+'"'+(w===v?' class="on"':'')+'>'+lwSample(w)+'<span>'+w+'</span></button>').join('')+'</div>');return}
+  const n=curSzNum();showPop(b,'<div class="szp"><button data-sz="-1">\u2212</button><input id="szIn" type="number" min="'+szMin+'" max="'+szMax+'" value="'+n+'"><button data-sz="1">+</button></div><div class="szp">'+[8,10,12,14,18,24,36].map(v=>'<button data-sz="='+v+'">'+v+'</button>').join('')+'</div><div class="note">'+(styled()?'Changes the selected mark':'Size of new marks')+'</div>')};
 
 /* popups */
 function showPop(btn,html){const p=$('#pop'),r=btn.getBoundingClientRect();p.innerHTML=html;p.hidden=false;if(btn.closest('#mk.v')){p.style.bottom='auto';p.style.left=Math.max(6,r.left>innerWidth/2?r.left-p.offsetWidth-8:r.right+8)+'px';p.style.top=Math.max(6,Math.min(r.top,innerHeight-p.offsetHeight-6))+'px';return}p.style.left=Math.max(6,Math.min(r.left,innerWidth-p.offsetWidth-6))+'px';if(r.top<p.offsetHeight+16){p.style.bottom='auto';p.style.top=(r.bottom+8)+'px'}else{p.style.top='auto';p.style.bottom=(innerHeight-r.top+8)+'px'}}
@@ -1810,7 +1864,8 @@ $('#pop').onclick=e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.act==='libin'){hidePop();setHome(true);return}
   if(b.dataset.fit){hidePop();setFit(b.dataset.fit==='1'?'1':b.dataset.fit)}
   else if(b.dataset.act){hidePop();b.dataset.act==='dark'?toggleDark():b.dataset.act==='lang'?applyLang(LANG==='ar'?'en':'ar'):setFull(!FS)}
-  else if(b.dataset.sz){const d=b.dataset.sz;setSz(d[0]==='='?+d.slice(1):curSzNum()+(+d)*(curSzNum()>=36?4:curSzNum()>=14?2:1))}
+  else if(b.dataset.sz){const d=b.dataset.sz;if(d[0]==='=')setSz(+d.slice(1));else stepSz(+d)}
+  else if(b.dataset.lw){setLw(b.dataset.lw);hidePop()}
   else if(b.dataset.c){setColor(b.dataset.c);hidePop()}
   else if(b.dataset.tm){setTool(b.dataset.tm)}
   else if(b.dataset.sh){setTool(b.dataset.sh);$('#bShape .ic').innerHTML=SH[b.dataset.sh][1]}
@@ -1905,7 +1960,7 @@ function finishMeas(){
     // When pages have different scales, start with this page only.
     $('#sall').checked=!Object.keys(V.cal.pages||{}).length;$('#sv').value='';$('#dScale').showModal();$('#sv').focus();paintAnn(D.n);return}
   if(D.kind==='area'&&D.pts.length<3){paintAnn(D.n);return}
-  addAnn({type:'meas',kind:D.kind,p:D.n,pts:D.pts,c:V.color,w:1.6*U*V.sz});
+  addAnn({type:'meas',kind:D.kind,p:D.n,pts:D.pts,c:V.color,w:U*V.mw});
 }
 $('#sOk').onclick=async()=>{const v=Number($('#sv').value),C=V.calDraft;
   /* LIFE-01: the scale is only ever set for the document (and line) it was drawn on */
@@ -2169,6 +2224,12 @@ viewer.addEventListener('mousedown',async e=>{
     if(old&&old!==n)paintPage(old);paintPage(n);e.preventDefault();return;
   }
   if(!d)return;e.preventDefault();const p=ptOf(e,d,n);
+  /* the shape just drawn keeps its handles while its tool is still in hand: they resize it, and a
+     press anywhere else starts the next shape */
+  if(SHAPE_TOOLS.test(V.tool)&&V.selId!=null){
+    const hd=e.target.closest('.an [data-h]'),a=hd&&V.ann.find(x=>x.id===V.selId);
+    if(a&&EDIT_KINDS.test(hd.dataset.h)){V.op=editBegin(hd.dataset.h,n,p,a);return}
+    selectAnn(null)}
   switch(V.tool){
     case'pen':V.op={k:'pen',n,pts:[p]};break;
     case'hl':case'ul':case'st':await hlDown(n,p);break;
@@ -2218,7 +2279,7 @@ viewer.addEventListener('contextmenu',e=>{
     const r=document.createElement('div');r.className='cmRow';r.dataset.a=key;r.setAttribute('role','group');
     const h=document.createElement('span');h.textContent=LANG==='ar'?ar:en;r.setAttribute('aria-label',h.textContent);r.appendChild(h);
     for(const x of list){const b=item(key+':'+x.k,x.en,x.ar,x.fn);b.title=b.textContent;b.setAttribute('aria-label',b.textContent);b.textContent='';
-      if(x.icon)b.innerHTML=icon(x.icon);else{b.className='sw';b.style.background=x.k}
+      if(x.icon)b.innerHTML=icon(x.icon);else if(x.html){b.className='lw';b.innerHTML=x.html}else{b.className='sw';b.style.background=x.k}
       if(x.on){b.classList.add('on');b.setAttribute('aria-current','true')}r.appendChild(b)}
     m.appendChild(r);
   };
@@ -2276,18 +2337,9 @@ window.addEventListener('mousemove',e=>{
     else if(o.k==='shape'){o.cur=shAdj(o.kind,o.p0,p,e.shiftKey);paintAnn(o.n)}
     else if(o.k==='edit'){
       /* the mark changes, the history does not until the drag ends (BUG-05) */
-      const idx=V.ann.findIndex(a=>a.id===o.orig.id),a=o.orig,dx=p[0]-o.p0[0],dy=p[1]-o.p0[1],k=o.e;
+      const idx=V.ann.findIndex(a=>a.id===o.orig.id);
       if(idx<0){V.op=null;return}
-      o.moved=true;
-      if(k==='move')V.ann[idx]=moveAnn(a,dx,dy);
-      else if(k==='cbox')V.ann[idx]={...a,x:a.x+dx,y:a.y+dy};
-      else if(k==='cres'){const m=tm(a);V.ann[idx]={...a,bw:Math.max(a.size*2.5,m.w+dx),bh:Math.max(a.size*1.85,m.h-dy)}}
-      else if(k==='tip')V.ann[idx]={...a,tx:a.tx+dx,ty:a.ty+dy};
-      else if(k==='from')V.ann[idx]={...a,fx:a.fx+dx,fy:a.fy+dy};
-      else if(/^c[0-3]$/.test(k)){const i=+k[1],r=a.r.slice();if(i===0||i===3)r[0]+=dx;else r[2]+=dx;if(i===0||i===1)r[1]+=dy;else r[3]+=dy;
-        V.ann[idx]={...a,r:[Math.min(r[0],r[2]),Math.min(r[1],r[3]),Math.max(r[0],r[2]),Math.max(r[1],r[3])]}}
-      else if(/^q[0-3]$/.test(k))V.ann[idx]=rectsResize(a,+k[1],dx,dy,U);
-      else if(k==='resize'){const w=Math.max(8*U,a.w+dx),h=w*a.h/a.w;V.ann[idx]={...a,w,h,y:a.y+a.h-h}}
+      o.moved=true;V.ann[idx]=editMark(o.orig,o.e,o.p0,p,U);
       paintAnn(o.n)}}}
   if(V.draft&&V.draft.doc!==V.doc)V.draft=null;
   if(V.draft){const d=pages()[V.draft.n-1];if(d){V.draft.cur=ptOf(e,d,V.draft.n);paintAnn(V.draft.n)}}
@@ -2300,10 +2352,10 @@ window.addEventListener('mouseup',e=>{
   /* LIFE-01: a drag started on another document never ends on this one */
   if(o.doc!==V.doc)return;
   const U=UN(o.n);
-  if(o.k==='pen'){if(o.pts.length>1)addAnn({type:'pen',p:o.n,pts:o.pts,c:V.color,w:2*U*V.sz});else paintAnn(o.n)}
+  if(o.k==='pen'){if(o.pts.length>1)addAnn({type:'pen',p:o.n,pts:o.pts,c:V.color,w:U*V.lw});else paintAnn(o.n)}
   else if(o.k==='hlrect'){const r=[Math.min(o.p0[0],o.cur[0]),Math.min(o.p0[1],o.cur[1]),Math.max(o.p0[0],o.cur[0]),Math.max(o.p0[1],o.cur[1])];
     if(r[2]-r[0]>2*U&&r[3]-r[1]>2*U)addAnn(hlNew({type:mkType(),p:o.n,rects:[r],c:V.color}));else paintAnn(o.n)}
-  else if(o.k==='shape'){if(dist(o.p0,o.cur)>4*U)addAnn(shapeAnn(o,U));else paintAnn(o.n)}
+  else if(o.k==='shape'){if(dist(o.p0,o.cur)>4*U)selectAnn(addAnn(shapeAnn(o,U)).id);else paintAnn(o.n)}
   /* a crop is only ever asked for by the Crop tool, on its own document, for a real rectangle;
      no other op (and no unknown one) ever ends in a crop */
   else if(o.k==='crop'||o.k==='redact'){const r=boxR(o);paintAnn(o.n);const ok=r.every(Number.isFinite)&&r[2]-r[0]>3*U&&r[3]-r[1]>3*U&&o.n>=1&&o.n<=V.doc.numPages;
