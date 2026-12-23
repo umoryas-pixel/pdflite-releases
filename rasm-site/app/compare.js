@@ -27,6 +27,12 @@
  * than that picture has, only the visible part of the pane is rendered sharp, a moment after the
  * view stops moving; any older render still running is cancelled. Nothing is ever written into
  * either PDF: alignment, guide and difference are view state of this dialog only.
+ *
+ * Comments. The marks of a file open in a tab are drawn over its sheet, unsaved ones too, straight
+ * from the tab. A comment made here (cloud, text, callout, highlight) is an ordinary mark of the
+ * Revised file: it is added with addAnn() to its tab, which is brought on screen behind this dialog
+ * (and opened first when the file came from the computer), so undo, the recovery copy and Save work
+ * as for any other mark, and the PDF changes only when the user saves.
  */
 'use strict';
 (() => {
@@ -42,6 +48,7 @@
   const BASE_PX = 2000, NAMES = ['Original', 'Revised'], GCOL = ['#e11d48', '#2563eb'];
   const EXPAND = '<path d="M9 3H3V9M15 3H21V9M21 15V21H15M9 21H3V15M3 3L9 9M21 3L15 9M21 21L15 15M3 21L9 15"/>';
   const SHRINK = '<path d="M3 9H9V3M21 9H15V3M15 21V15H21M9 21V15H3M9 9L3 3M15 9L21 3M15 15L21 21M9 15L3 21"/>';
+  const EYE = '<path d="M2 12C5 6.5 8.5 4.5 12 4.5S19 6.5 22 12C19 17.5 15.5 19.5 12 19.5S5 17.5 2 12Z"/><circle cx="12" cy="12" r="3"/>';
   const DPR = () => Math.max(1, window.devicePixelRatio || 1);
   const mk = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
   const sides = ['original', 'revised'].map((name, i) => {
@@ -58,6 +65,9 @@
   const kill = d => { try { const r = typeof d?.destroy === 'function' ? d.destroy() : d?.loadingTask?.destroy?.(); r?.catch?.(() => {}); } catch (_) {} };
   const moved = a => a.dx !== 0 || a.dy !== 0 || a.rot !== 0 || a.sc !== 1;
   let detailRev = 0, detailT = 0, diffT = 0;
+  /* comments: the tool in hand, whether marks are shown, how many were made here in `tab` (Undo
+     goes back only over those), the shape being drawn and the text being typed */
+  const N = { tool: null, show: true, tab: null, n: 0, redo: 0, op: null, ed: null, gen: 0 };
 
   /* ---------- toolbar and panels ---------- */
   const bar = $('#cmpBar');
@@ -74,12 +84,19 @@
     '<button type="button" id="cmpReset" title="Fit both drawings in the window; alignment is kept">Reset view</button></span>' +
     '<span class="cmpGrp"><button type="button" id="cmpPrev" class="ib" title="Previous page (Page Up)">‹</button><span id="cmpPgs"></span>' +
     '<button type="button" id="cmpNext" class="ib" title="Next page (Page Down)">›</button></span>' +
+    '<span class="cmpGrp" id="cmpNotes" role="group" aria-label="Comment on the Revised">' +
+    '<button type="button" class="ib" data-note="cloud" aria-pressed="false" title="Cloud: drag around the change, on the Revised">' + icon(RASM_ICONS.cloud) + '</button>' +
+    '<button type="button" class="ib" data-note="text" aria-pressed="false" title="Text: click where it goes, on the Revised">' + icon(RASM_ICONS['text-box']) + '</button>' +
+    '<button type="button" class="ib" data-note="callout" aria-pressed="false" title="Comment with an arrow: drag from the spot to where the text goes, on the Revised">' + icon(RASM_ICONS.callout) + '</button>' +
+    '<button type="button" class="ib" data-note="hl" aria-pressed="false" title="Highlight: drag over an area, on the Revised">' + icon(IC.hl) + '</button>' +
+    '<button type="button" class="ib" id="cmpUndo" title="Undo the last comment made here (Ctrl+Z)" disabled>' + icon(RASM_ICONS.undo) + '</button>' +
+    '<button type="button" id="cmpShow" aria-pressed="true" title="Show or hide the comments of both files">' + icon(EYE) + '<span>Comments</span></button></span>' +
     '<label class="cmpChk" id="cmpSyncL" title="Pan, zoom and page changes move both drawings together"><input type="checkbox" id="cmpSync" checked> Sync</label>' +
     '<button type="button" id="cmpAlignB" aria-pressed="false">' + icon(RASM_ICONS['compare-align']) + '<span>Align</span></button>' +
     '<button type="button" id="cmpGuideB" aria-pressed="false">' + icon(RASM_ICONS['axis-guide']) + '<span>Guide</span></button>' +
     '<button type="button" id="cmpFilesB" aria-pressed="false" aria-expanded="true" aria-controls="cmpFiles" hidden>' + icon(RASM_ICONS['compare-side-by-side']) + '<span>Files</span></button>' +
     '<button type="button" id="cmpSwap" title="Original becomes Revised, and Revised becomes Original" hidden>⇄ <span>Swap</span></button>' +
-    '<button type="button" id="cmpFull" aria-pressed="false">' + icon(EXPAND) + '<span>Full screen</span></button>');
+    '<button type="button" id="cmpFull" aria-pressed="false" title="Full screen">' + icon(EXPAND) + '<span>Full screen</span></button>');
   const alignP = $('#cmpAlign'), guideP = $('#cmpGuide');
   alignP.innerHTML = '<b id="alHead">Align Revised to Original</b>' +
     '<label>Move X <input id="alX" type="number" step="any" value="0"> pt</label><label>Y <input id="alY" type="number" step="any" value="0"> pt</label>' +
@@ -168,6 +185,7 @@
 
   /* ---------- panes ---------- */
   function layout() {
+    N.ed?.(true); N.op = null;
     const n = C.mode === 'pair' ? 2 : 1;
     sheets.className = 'cmp-' + C.mode; sheets.classList.toggle('overlay', C.mode !== 'pair');
     for (const s of sides) { s.layer.remove(); dropDetail(s); }
@@ -178,7 +196,8 @@
       const pane = mk('div', 'cmpPane'); pane.dataset.p = p; pane.tabIndex = -1;
       const lab = mk('div', 'cmpLab');
       const g = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); g.setAttribute('class', 'cmpG');
-      pane.append(lab, g);
+      const m = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); m.setAttribute('class', 'cmpM'); m.setAttribute('aria-hidden', 'true');
+      pane.append(lab, m, g);
       if (n === 2) {
         const t = mk('div', 'cmpTools');
         t.innerHTML = '<button type="button" data-z="0.8" title="Zoom out (−)">' + icon(RASM_ICONS['zoom-out']) + '</button><button type="button" data-z="1.25" title="Zoom in (+)">' + icon(RASM_ICONS['zoom-in']) + '</button><button type="button" data-solo></button>';
@@ -194,7 +213,7 @@
     $('#cmpLegend').hidden = C.mode !== 'diff';
     $('#cmpSyncL').title = T(C.mode === 'pair' ? 'Pan, zoom and page changes move both drawings together' : 'Page changes move both drawings together');
     if ($('#compareMode').value !== C.mode) $('#compareMode').value = C.mode;
-    layerUI(); opacity(); labels();
+    layerUI(); opacity(); labels(); drawMarks();
     if (C.fitted) fit(); else place();
     if (C.mode === 'diff') diffSoon(0);
   }
@@ -246,7 +265,7 @@
     if (C.mode === 'diff' && C.diff && C.diffBox) { const d = C.diffBox; C.diff.style.transform = Vm(viewOf(0)).scale(1 / d.r).translate(d.x0, d.y0).scale(1 / d.k).toString(); }
     const k = viewOf(main()).k;
     $('#cmpZv').textContent = Math.round(k * 100 / (96 / 72)) + '%';
-    drawGuides(); scheduleDetail();
+    placeMarks(); drawGuides(); scheduleDetail();
   }
   /* fit: the view (never the alignment) so that both drawings, as aligned, are in the window */
   function fit(kind) {
@@ -276,23 +295,27 @@
   async function drawSide(s) {
     s.task?.cancel(); s.task = null; dropDetail(s);
     const v = ++s.rev;
-    s.pg = null;
+    if (s.i === 1) N.ed?.(true);
+    s.pg = null; drawMarks();
     if (!s.doc) return;
     if (!s.page.checkValidity() || !s.page.value) { status.textContent = T('Check the page number'); return; }
     try {
       const pg = await s.doc.getPage(s.page.valueAsNumber); if (v !== s.rev) return;
+      /* comments inside the file itself are hidden by drawing the page without its annotations;
+         a page with form fields keeps them, because its filled-in values are annotations too */
+      s.am = N.show || (await pg.getAnnotations()).some(a => a.subtype === 'Widget') ? 1 : 0; if (v !== s.rev) return;
       const one = pg.getViewport({ scale: 1 });
       s.w = one.width; s.h = one.height;
       s.b = Math.min(4, BASE_PX / Math.max(s.w, s.h));
       const vp = pg.getViewport({ scale: s.b });
       s.base.width = Math.ceil(vp.width); s.base.height = Math.ceil(vp.height);
-      const task = pg.render({ canvasContext: s.base.getContext('2d'), viewport: vp });
+      const task = pg.render({ canvasContext: s.base.getContext('2d'), viewport: vp, annotationMode: s.am });
       s.task = task; renders.add(task);
       try { await task.promise; } finally { renders.delete(task); if (s.task === task) s.task = null; }
       if (v !== s.rev) return;
       s.pg = pg; s.last = s.page.valueAsNumber; pagesUI();
       if (sides.every(x => x.pg)) { if (/^(Choose two PDF files|Reopening the comparison…)$/.test(status.dataset.k || '')) say(''); }
-      labels();
+      labels(); drawMarks();
       if (C.fitted) fit(); else place();
       if (C.mode === 'diff') diffSoon(0);
     } catch (e) {
@@ -334,7 +357,7 @@
       const cv = mk('canvas', 'detail'); cv.width = cw; cv.height = ch;
       cv.style.width = W + 'px'; cv.style.height = H + 'px';
       const task = s.pg.render({ canvasContext: cv.getContext('2d'), viewport: s.pg.getViewport({ scale: 1 }),
-        transform: [M.a * dpr, M.b * dpr, M.c * dpr, M.d * dpr, M.e * dpr, M.f * dpr], background: 'rgba(0,0,0,0)' });
+        transform: [M.a * dpr, M.b * dpr, M.c * dpr, M.d * dpr, M.e * dpr, M.f * dpr], background: 'rgba(0,0,0,0)', annotationMode: s.am });
       s.dtask = task; renders.add(task);
       let ok = true;
       try { await task.promise; } catch (_) { ok = false; } finally { renders.delete(task); if (s.dtask === task) s.dtask = null; }
@@ -451,6 +474,7 @@
   function pickStart() {
     if (!sides.every(s => s.pg)) { say('Choose two PDF files'); return; }
     const m = tgt(); if (C.L[m].lock) { say(NAMES[m] + ' is locked: it cannot be moved until you unlock it under Align'); return; }
+    noteOff();
     C.pickFrom = C.mode;
     if (C.solo !== null) setSolo(null);
     if (C.mode !== 'pair') setMode('pair');
@@ -480,9 +504,153 @@
     if (C.fitted) fit();
   }
 
+  /* ---------- comments: marks of both files, and new ones on the Revised ---------- */
+  const NOTE_T = {
+    cloud: 'Drag around the change on the Revised. Esc ends.', text: 'Click on the Revised where the text goes. Esc ends.',
+    callout: 'Drag on the Revised from the spot to where the text goes. Esc ends.', hl: 'Drag over an area of the Revised. Esc ends.',
+  };
+  /* the tab a side was taken from, while it is still open */
+  const tabOf = s => (s.desc?.tab && TABS.includes(s.desc.tab) ? s.desc.tab : null);
+  const unit = s => Math.max(s.w, s.h) / 850; // as UN() in app.js
+  /* the app's own mark drawing asks V for the page size, the scale and the other marks: they are
+     those of this sheet for the moment of the call, which never waits for anything */
+  function asSheet(s, ann, cal, fn) {
+    const keep = { sizes: V.sizes, ann: V.ann, cal: V.cal }, sizes = []; sizes[s.last - 1] = [s.w, s.h];
+    Object.assign(V, { sizes, ann, cal });
+    try { return fn(); } finally { Object.assign(V, keep); }
+  }
+  const NOCAL = { def: null, pages: {} };
+  const svgOf = (s, list, ann, cal) => asSheet(s, ann, cal, () => list.map(a => annEl(a, s.h)).join(''));
+  function drawMarks() {
+    C.panes.forEach((pane, p) => {
+      let h = '';
+      for (const s of C.mode === 'pair' ? [sides[p]] : sides) {
+        if (!s.pg) continue;
+        const t = N.show && tabOf(s), st = t && (t === curTab ? V : t.snap), list = st ? st.ann.filter(a => a.p === s.last) : [];
+        h += '<g data-m="' + s.i + '">' + (list.length ? svgOf(s, list, st.ann, st.cal) : '') + '</g>';
+        if (s.i === 1) h += '<g data-m="1" class="new"></g>';
+      }
+      pane.querySelector('svg.cmpM').innerHTML = h;
+    });
+    placeMarks(); noteUI();
+  }
+  function placeMarks() {
+    C.panes.forEach((pane, p) => pane.querySelectorAll('.cmpM>g').forEach(g => g.setAttribute('transform', Mside(sides[+g.dataset.m], p).toString())));
+    N.ed?.place();
+  }
+  function noteUI() {
+    const on = !!sides[1].pg;
+    for (const b of $('#cmpNotes').querySelectorAll('[data-note]')) { b.disabled = !on; b.setAttribute('aria-pressed', String(N.tool === b.dataset.note)); }
+    $('#cmpUndo').disabled = !(N.n && N.tab === curTab);
+    $('#cmpShow').setAttribute('aria-pressed', String(N.show));
+    sheets.classList.toggle('noting', !!N.tool);
+  }
+  function noteOff(quiet) {
+    N.gen++; N.ed?.(true);
+    if (N.op) { N.op = null; drawNew(null); }
+    if (!N.tool) return;
+    N.tool = null; noteUI(); if (!quiet) say('');
+  }
+  async function setNote(k) {
+    if (N.tool === k) { noteOff(); return; }
+    if (C.pick) pickEnd();
+    noteOff(true);
+    if (licLocked) { say(RO_MSG, true); return; }
+    N.tool = k; const gen = N.gen; noteUI();
+    if (solo() === 0) setSolo(null);
+    if (!N.show) showNotes(true);
+    if (!(await noteTab(gen))) { if (gen === N.gen) { N.tool = null; noteUI(); } return; }
+    if (gen === N.gen) { noteUI(); say(NOTE_T[k]); }
+  }
+  /* brings the Revised file on screen in its own tab. A file chosen from the computer, or whose tab
+     was closed, is opened in a tab first and the comparison goes on from that tab, same page and view */
+  async function noteTab(gen) {
+    const s = sides[1], d = s.desc, was = tabOf(s);
+    if (!d || !s.pg) return false;
+    const f = was ? was.f : d.kind === 'path' ? { name: d.name, _path: d.path } : d.kind === 'file' ? d.file : d.f;
+    if (!was || was !== curTab) {
+      say('Opening the Revised in its tab…');
+      const ok = f && await openTab(f, was ? undefined : d.pwd);
+      if (gen !== N.gen || s.desc !== d || !dialog.open) return false;
+      if (!ok || !curTab) { say('The Revised could not be opened in a tab, so comments cannot be added to it.'); return false; }
+    }
+    if (V.locked) { say('The Revised is signed and locked. Comments cannot be added to it.'); return false; }
+    if (N.tab !== curTab) { N.tab = curTab; N.n = N.redo = 0; }
+    if (!was || !sameTab(d, curTab)) await useOpen(s, curTab, { page: s.last, resume: true });
+    return gen === N.gen && dialog.open && !!s.pg;
+  }
+  async function noteAdd(a, tab) {
+    if (curTab !== tab && !(TABS.includes(tab) && await openTab(tab.f) && curTab === tab)) { say('The Revised could not be opened in a tab, so comments cannot be added to it.'); return; }
+    if (V.locked || licLocked) return;
+    addAnn(a); N.n++; N.redo = 0; drawMarks();
+  }
+  function noteStep(back) {
+    if (N.tab !== curTab || !(back ? N.n : N.redo)) return;
+    if (back) { undo(); N.n--; N.redo++; } else { redo(); N.n++; N.redo--; }
+    drawMarks();
+  }
+  function showNotes(on) {
+    N.show = on; if (!on) noteOff();
+    drawMarks();
+    for (const s of sides) if (s.pg) { // redrawn only when the page itself holds comments
+      const v = s.rev;
+      s.pg.getAnnotations().then(l => { if (v === s.rev && l.some(a => a.subtype !== 'Widget' && a.subtype !== 'Link')) drawSide(s); }).catch(() => {});
+    }
+  }
+  /* a point of a pane as a point of the Revised page, in the marks' own coordinates (origin at the
+     bottom left), kept on the sheet */
+  function notePt(p, pt) {
+    const s = sides[1], q = Mside(s, p).inverse().transformPoint(pt);
+    return [Math.min(s.w, Math.max(0, q.x)), s.h - Math.min(s.h, Math.max(0, q.y))];
+  }
+  function noteMark(o) {
+    const s = sides[1], U = unit(s), a = { p: s.last, c: V.color }, r = [Math.min(o.a[0], o.b[0]), Math.min(o.a[1], o.b[1]), Math.max(o.a[0], o.b[0]), Math.max(o.a[1], o.b[1])];
+    if (o.k === 'cloud') return { ...a, type: 'rect', cloud: true, w: 2 * U * V.sz, r };
+    if (o.k === 'hl') return hlNew({ ...a, type: 'hl', rects: [r] });
+    return { ...a, id: -1, type: 'arrow', fx: o.b[0], fy: o.b[1], tx: o.a[0], ty: o.a[1] }; // callout, while it is drawn
+  }
+  function drawNew(a) {
+    const s = sides[1], g = sheets.querySelector('.cmpM>g.new'); if (!g) return;
+    g.innerHTML = a ? svgOf(s, [{ id: -1, ...a }], [], NOCAL) : '';
+  }
+  function noteEnd() {
+    const o = N.op, s = sides[1], U = unit(s); N.op = null; if (!o) return;
+    const far = Math.hypot(o.a[0] - o.b[0], o.a[1] - o.b[1]), w = Math.abs(o.a[0] - o.b[0]), h = Math.abs(o.a[1] - o.b[1]);
+    if (o.k === 'text') { noteText(o.p, o.a); return; }
+    if (o.k === 'callout') { noteText(o.p, far > 14 * U ? o.b : [Math.min(s.w - 60 * U, o.a[0] + 40 * U), Math.min(s.h, o.a[1] + 30 * U)], o.a); return; }
+    drawNew(null);
+    if (Math.min(w, h) > (o.k === 'hl' ? 2 : 4) * U) noteAdd(noteMark(o), N.tab);
+  }
+  /* the text of a note, typed right on the drawing: a click elsewhere or Ctrl+Enter adds it, Esc drops it */
+  function noteText(p, at, tip) {
+    const s = sides[1], tab = N.tab, page = s.last, size = 14 * unit(s) * V.sz, pane = C.panes[p], c = V.color;
+    const ta = mk('textarea', 'ed cmpEd'); ta.rows = 1; ta.dir = 'auto'; ta.placeholder = T('Write the comment, then click outside'); ta.setAttribute('aria-label', T('Comment text'));
+    ta.style.color = c; pane.append(ta);
+    let done = false;
+    const fin = ok => {
+      if (done) return; done = true; N.ed = null;
+      const text = ta.value.trim(); ta.remove(); drawNew(null);
+      if (!ok || !text) return;
+      const a = { type: tip ? 'callout' : 'text', p: page, x: at[0], y: at[1], text, size, c };
+      if (tip) { a.tx = tip[0]; a.ty = tip[1]; }
+      noteAdd(a, tab);
+    };
+    fin.place = () => {
+      const M = Mside(s, p), q = M.transformPoint({ x: at[0], y: s.h - at[1] }), k = Math.hypot(M.a, M.b);
+      Object.assign(ta.style, { left: q.x + 'px', top: q.y + 'px', fontSize: Math.max(11, size * k) + 'px' });
+    };
+    ta.oninput = () => { ta.rows = ta.value.split('\n').length; };
+    ta.onblur = () => fin(true);
+    ta.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); fin(false); } else if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); fin(true); } };
+    N.ed = fin; fin.place(); ta.focus();
+  }
+  $('#cmpNotes').addEventListener('click', e => { const b = e.target.closest('[data-note]'); if (b) setNote(b.dataset.note); });
+  $('#cmpUndo').onclick = () => noteStep(true);
+  $('#cmpShow').onclick = () => showNotes(!N.show);
+
   /* ---------- pointer: pan, move a layer, guide handles, point picking ---------- */
   sheets.addEventListener('pointerdown', e => {
-    const pane = e.target.closest('.cmpPane'); if (!pane || e.button > 1 || e.target.closest('.cmpTools')) return;
+    const pane = e.target.closest('.cmpPane'); if (!pane || e.button > 1 || e.target.closest('.cmpTools,.cmpEd')) return;
     const p = +pane.dataset.p, pt = local(pane, e);
     touch(p);
     if (e.button === 1) { // the wheel button always moves the view, also while a layer is selected
@@ -490,6 +658,12 @@
       pane.setPointerCapture?.(e.pointerId); pane.classList.add('drag'); e.preventDefault(); return;
     }
     if (C.pick) { pickAt(C.mode === 'pair' ? p : -1, pt); e.preventDefault(); return; }
+    if (N.ed) { N.ed(true); e.preventDefault(); return; } // a click outside the text only finishes it
+    /* beside the Revised (the Original's pane) dragging still moves the view */
+    if (N.tool && (C.mode !== 'pair' || p === 1) && N.tab === curTab && sides[1].pg) {
+      const a = notePt(p, pt); N.op = { k: N.tool, p, a, b: a };
+      pane.setPointerCapture?.(e.pointerId); e.preventDefault(); return;
+    }
     const h = e.target.closest('[data-h]');
     if (h && !G.lock) { const i = +h.dataset.g; G.sel = i; C.drag = { kind: h.dataset.h, i, p }; }
     else if (C.mode !== 'pair' && C.layer !== 'both') {
@@ -501,6 +675,7 @@
     pane.setPointerCapture?.(e.pointerId); pane.classList.add('drag'); e.preventDefault();
   });
   sheets.addEventListener('pointermove', e => {
+    if (N.op) { const o = N.op; o.b = notePt(o.p, local(C.panes[o.p], e)); if (o.k !== 'text') drawNew(noteMark(o)); return; }
     const d = C.drag; if (!d) return;
     const pane = C.panes[d.p]; if (!pane) return;
     if (d.kind === 'pan' || d.kind === 'al') {
@@ -517,7 +692,8 @@
     drawGuides();
   });
   const up = () => { if (C.drag) { C.panes.forEach(p => p.classList.remove('drag')); C.drag = null; } };
-  sheets.addEventListener('pointerup', up); sheets.addEventListener('pointercancel', up);
+  sheets.addEventListener('pointerup', () => { if (N.op) noteEnd(); else up(); });
+  sheets.addEventListener('pointercancel', () => { if (N.op) { N.op = null; drawNew(null); } up(); });
   const touch = p => { if (C.act !== p) { C.act = p; place(); pagesUI(); } };
   sheets.addEventListener('click', e => {
     const b = e.target.closest('.cmpTools button'); if (!b) return;
@@ -526,7 +702,7 @@
   });
   /* double click: closer at that point, and back to the whole page when already closer */
   sheets.addEventListener('dblclick', e => {
-    const pane = e.target.closest('.cmpPane'); if (!pane || C.pick || e.target.closest('.cmpTools,[data-h]')) return;
+    const pane = e.target.closest('.cmpPane'); if (!pane || C.pick || e.target.closest('.cmpTools,.cmpEd,[data-h]') || (N.tool && (C.mode !== 'pair' || pane.dataset.p === '1'))) return;
     if (C.fitted) zoomAt(2.5, +pane.dataset.p, local(pane, e)); else fit('p');
   });
   /* wheel / touchpad pinch (ctrl+wheel) zoom the common view only; never a layer */
@@ -541,12 +717,20 @@
   }, { passive: false });
 
   /* ---------- keyboard ---------- */
-  dialog.addEventListener('keydown', e => {
+  const onKey = e => {
     if (e.key === 'Escape' && !menu.hidden) { closeMenu(true); e.preventDefault(); return; }
     if (e.key === 'Escape' && C.pick) { pickEnd(); say(''); e.preventDefault(); return; }
+    if (e.key === 'Escape' && N.op) { N.op = null; drawNew(null); e.preventDefault(); return; }
+    if (e.key === 'Escape' && N.tool) { noteOff(); e.preventDefault(); return; }
     if (e.key === 'Escape' && C.full) { setFullCmp(false); e.preventDefault(); return; }
     if (e.key === 'F11') { setFullCmp(!C.full); e.preventDefault(); return; }
     if (!menu.hidden) return;
+    if (!e.target.closest('input,select,textarea')) {
+      /* these belong to the comments made here, never to the document behind the dialog */
+      const k = /^Key[A-Z]$/.test(e.code || '') ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) { noteStep(k === 'z' && !e.shiftKey); e.preventDefault(); e.stopPropagation(); return; }
+      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); return; }
+    }
     if (e.target.closest('input,select,textarea') || e.ctrlKey || e.altKey || e.metaKey) return;
     const layerKeys = !alignP.hidden || (C.mode !== 'pair' && C.layer !== 'both');
     if (e.key === '+' || e.key === '=') zoomAt(1.25, main());
@@ -564,7 +748,11 @@
       C.fitted = false; place();
     } else return;
     e.preventDefault();
-  });
+  };
+  dialog.addEventListener('keydown', onKey);
+  /* when the control in use went away (a text just finished, Undo with nothing left) the keys go to
+     the page: they are still meant for the comparison, not for the document behind it */
+  addEventListener('keydown', e => { if (dialog.open && e.target === document.body && document.querySelectorAll('dialog[open]').length === 1) onKey(e); }, true);
 
   /* ---------- controls ---------- */
   function setMode(m) { C.mode = m; if (!C.pickFrom) C.pick = null; layout(); pagesUI(); }
@@ -622,7 +810,7 @@
   function setFullCmp(on) {
     if (C.full === on) return;
     C.full = on; closeMenu(); dialog.classList.toggle('cmpFs', on);
-    const b = $('#cmpFull'); b.setAttribute('aria-pressed', String(on));
+    const b = $('#cmpFull'); b.setAttribute('aria-pressed', String(on)); b.title = T(on ? 'Exit full screen' : 'Full screen');
     b.innerHTML = icon(on ? SHRINK : EXPAND) + '<span></span>'; b.lastChild.textContent = T(on ? 'Exit full screen' : 'Full screen');
     /* the window itself, unless the app was already in full screen (F11) before the comparison */
     const w = !FS && window.__TAURI__?.window?.getCurrentWindow?.();
@@ -672,6 +860,7 @@
   }
   /* load one side from a file reference. The generation is taken first, before any await */
   async function setSource(s, desc, opt = {}) {
+    if (s.i === 1 && !opt.resume) noteOff(true);
     const version = ++s.version; ++s.rev;
     s.task?.cancel(); s.task = null; dropDetail(s);
     kill(s.doc); s.doc = null; s.pg = null; s.w = 0; s.n = 0;
@@ -682,7 +871,7 @@
     /* a new file on one side: the old alignment belongs to the old pair, so it is reset, visibly */
     if (replacing && (moved(C.L[0]) || moved(C.L[1]))) { resetLayers([0, 1]); C.how = 'none'; say('Alignment was reset because the ' + NAMES[s.i] + ' file changed.'); }
     if (replacing && G.mode === 'own') G.g[s.i] = null;
-    renderFiles(); labels();
+    renderFiles(); labels(); drawMarks();
     let bytes;
     try { bytes = await readDesc(desc); }
     catch (e) {
@@ -752,12 +941,16 @@
     if (n?.rb) return n.rb;
     return srcBytes(n?.wp ? { _path: n.wp } : t.f);
   }
-  function useOpen(s, t) {
+  /* the working copy a tab has now: a new one means its pages changed since the comparison read it */
+  const copyOf = t => { const n = t === curTab ? { rb: V.rotBytes, wp: V.workPath } : t.snap || {}; return [n.rb || null, n.wp || null]; };
+  const sameTab = (d, t) => { const c = copyOf(t); return !!d.copy && c[0] === d.copy[0] && c[1] === d.copy[1]; };
+  function useOpen(s, t, opt) {
     const cur = !t || t === curTab;
     if (cur && !V.doc) return;
+    t = t || curTab;
     const snap = (cur ? workBytes() : tabBytes(t)).then(x => x.slice());
     snap.catch(() => {});
-    setSource(s, { kind: 'open', key: t?.k, name: (cur ? V.src?.name : t.name) || '', pwd: (cur ? V.pwd : t.snap?.pwd) || undefined, snap });
+    return setSource(s, { kind: 'open', key: t?.k, tab: t, f: t?.f, copy: t && copyOf(t), name: (cur ? V.src?.name : t.name) || '', pwd: (cur ? V.pwd : t.snap?.pwd) || undefined, snap }, opt);
   }
   /* the button of each drawing lists the files open in Rasm first; the computer comes last. After
      the first drawing is chosen the list for the second one opens by itself */
@@ -767,7 +960,7 @@
       t: t.name, sub: t.f._path || '', on: s.desc?.kind === 'open' && s.desc.key === t.k,
       tag: other.desc?.kind === 'open' && other.desc.key === t.k ? T(NAMES[other.i]) : t === curTab ? T('On screen') : '',
       do: () => { useOpen(s, t); if (!other.desc && TABS.length > 1) openFilesMenu(other); },
-    })).concat({ t: T('Choose from this computer…'), do: () => choose(s) }), T('Files open in Rasm'), TABS.some(tabDirty) ? T('Markup that is not saved yet does not appear in the comparison.') : '');
+    })).concat({ t: T('Choose from this computer…'), do: () => choose(s) }), T('Files open in Rasm'));
   }
   files.addEventListener('click', e => {
     const b = e.target.closest('button[data-side]'); if (!b) return;
@@ -808,7 +1001,10 @@
     }
     /* same app session: resume what was chosen, on the same pages, with the same view and setup */
     say(chosen.length === 2 ? 'Reopening the comparison…' : 'Choose two PDF files');
-    for (const s of chosen) if (s.st !== 'ok') setSource(s, s.desc, { page: +s.page.value || 1, resume: true });
+    for (const s of chosen) if (s.st !== 'ok') {
+      const t = tabOf(s), opt = { page: +s.page.value || 1, resume: true };
+      if (t && !sameTab(s.desc, t)) useOpen(s, t, opt); else setSource(s, s.desc, opt); // its pages were changed meanwhile: as they are now
+    }
   };
   $('#cmpSwap').onclick = () => {
     const [a, b] = sides.map(s => s.desc), [pa, pb] = sides.map(s => +s.page.value || 1); if (!a || !b) return;
@@ -817,7 +1013,9 @@
   };
   $('#closeCompare').onclick = () => dialog.close();
   dialog.onclose = () => {
-    closeMenu(); setFullCmp(false);
+    noteOff(true); closeMenu(); setFullCmp(false);
+    if (N.n && N.tab === curTab && V.doc) goTo(sides[1].last); // the tab shows the page just commented on
+    N.n = N.redo = 0;
     C.gen++; ++detailRev; clearTimeout(detailT); clearTimeout(diffT);
     for (const task of renders) task.cancel(); // each running render cancelled exactly once
     renders.clear();
@@ -872,11 +1070,20 @@
   for (const k in add2) if (!(k in AR)) AR[k] = add2[k];
   const add3 = {
     'Choose from this computer…': 'اختيار ملف من الحاسوب…', 'Swap': 'تبديل', 'Original becomes Revised, and Revised becomes Original': 'يصبح الأصلي معدَّلًا والمعدَّل أصليًا', 'Files open in Rasm': 'الملفات المفتوحة في رسم', 'On screen': 'المعروض الآن',
-    'Markup that is not saved yet does not appear in the comparison.': 'العلامات التي لم تُحفظ بعد لا تظهر في المقارنة.',
     'Full screen': 'ملء الشاشة', 'Exit full screen': 'إنهاء ملء الشاشة', 'Zoom level': 'نسبة التكبير', 'Choose a zoom level': 'اختيار نسبة التكبير', 'Fit page': 'ملاءمة الصفحة',
     'Previous page (Page Up)': 'الصفحة السابقة (Page Up)', 'Next page (Page Down)': 'الصفحة التالية (Page Down)',
     'Show only this drawing, larger': 'عرض هذا المخطط وحده مكبَّرًا', 'Show both drawings': 'عرض المخططين معًا',
   };
+  Object.assign(add3, {
+    'Comments': 'التعليقات', 'Comment on the Revised': 'التعليق على المعدَّل', 'Comment text': 'نص التعليق', 'Write the comment, then click outside': 'اكتب التعليق ثم انقر خارجه',
+    'Cloud: drag around the change, on the Revised': 'سحابة: اسحب حول التغيير على المعدَّل', 'Text: click where it goes, on the Revised': 'نص: انقر موضعه على المعدَّل',
+    'Comment with an arrow: drag from the spot to where the text goes, on the Revised': 'تعليق بسهم: اسحب من الموضع إلى مكان النص على المعدَّل', 'Highlight: drag over an area, on the Revised': 'تظليل: اسحب فوق مساحة على المعدَّل',
+    'Undo the last comment made here (Ctrl+Z)': 'تراجع عن آخر تعليق أضفته هنا (Ctrl+Z)', 'Show or hide the comments of both files': 'إظهار تعليقات الملفين أو إخفاؤها',
+    'Drag around the change on the Revised. Esc ends.': 'اسحب حول التغيير على المعدَّل. Esc للإنهاء.', 'Click on the Revised where the text goes. Esc ends.': 'انقر على المعدَّل حيث تريد النص. Esc للإنهاء.',
+    'Drag on the Revised from the spot to where the text goes. Esc ends.': 'اسحب على المعدَّل من الموضع إلى مكان النص. Esc للإنهاء.', 'Drag over an area of the Revised. Esc ends.': 'اسحب فوق مساحة من المعدَّل. Esc للإنهاء.',
+    'Opening the Revised in its tab…': 'جارٍ فتح المعدَّل في تبويبه…', 'The Revised could not be opened in a tab, so comments cannot be added to it.': 'تعذّر فتح المعدَّل في تبويب، فلا يمكن إضافة تعليقات إليه.',
+    'The Revised is signed and locked. Comments cannot be added to it.': 'المعدَّل موقّع ومقفل، فلا يمكن إضافة تعليقات إليه.',
+  });
   for (const k in add3) if (!(k in AR)) AR[k] = add3[k];
   /* per-side page messages built at run time */
   ARP.push([/^(Original|Revised): page (\d+) no longer exists; showing the last page\.$/, (m, s, n) => (s === 'Original' ? 'الأصلي' : 'المعدَّل') + ': الصفحة ' + n + ' لم تعد موجودة، فعُرضت الصفحة الأخيرة.']);

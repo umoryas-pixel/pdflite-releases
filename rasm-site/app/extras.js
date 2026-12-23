@@ -300,6 +300,7 @@
     ['Save', needDoc(click('bSave')), 'Ctrl+S'], ['Save as…', needDoc(click('bSaveAs')), 'Ctrl+Shift+S'],
     ['Print', needDoc(click('bPrint')), 'Ctrl+P'], ['Find in document', needDoc(click('bFind')), 'Ctrl+F'],
     ['Pages panel', needDoc(click('bSide')), 'Ctrl+B'],
+    ['Rulers', needDoc(click('bRulers')), ''],
     ['License and updates', () => { licUI(); $('#dLic').showModal(); }, ''],
     ['Keyboard shortcuts', () => $('#dHelp').showModal(), '?'],
     ['Change language', () => { applyLang(LANG === 'ar' ? 'en' : 'ar'); }, ''],
