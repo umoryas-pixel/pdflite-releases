@@ -29,10 +29,10 @@
  * either PDF: alignment, guide and difference are view state of this dialog only.
  *
  * Comments. The marks of a file open in a tab are drawn over its sheet, unsaved ones too, straight
- * from the tab. A comment made here (cloud, text, callout, highlight) is an ordinary mark of the
- * Revised file: it is added with addAnn() to its tab, which is brought on screen behind this dialog
- * (and opened first when the file came from the computer), so undo, the recovery copy and Save work
- * as for any other mark, and the PDF changes only when the user saves.
+ * from the tab. A comment made here (cloud, text, callout, highlight) is an ordinary mark of the file
+ * it is drawn on, Original or Revised: it is added with addAnn() to that file's tab, which is brought
+ * on screen behind this dialog (a file from the computer is opened in a tab first), so undo, the
+ * recovery copy and Save work as for any other mark, and a PDF changes only when the user saves.
  */
 'use strict';
 (() => {
@@ -65,9 +65,10 @@
   const kill = d => { try { const r = typeof d?.destroy === 'function' ? d.destroy() : d?.loadingTask?.destroy?.(); r?.catch?.(() => {}); } catch (_) {} };
   const moved = a => a.dx !== 0 || a.dy !== 0 || a.rot !== 0 || a.sc !== 1;
   let detailRev = 0, detailT = 0, diffT = 0;
-  /* comments: the tool in hand, whether marks are shown, how many were made here in `tab` (Undo
-     goes back only over those), the shape being drawn and the text being typed */
-  const N = { tool: null, show: true, tab: null, n: 0, redo: 0, op: null, ed: null, gen: 0 };
+  /* comments: the tool in hand, whether marks are shown, the tabs commented on in order (Undo goes
+     back only over those, `redo` holds what it took back), comments on their way into their tab, the
+     shape being drawn and the text being typed */
+  const N = { tool: null, show: true, done: [], redo: [], wait: [], q: Promise.resolve(), op: null, ed: null, gen: 0 };
 
   /* ---------- toolbar and panels ---------- */
   const bar = $('#cmpBar');
@@ -84,11 +85,11 @@
     '<button type="button" id="cmpReset" title="Fit both drawings in the window; alignment is kept">Reset view</button></span>' +
     '<span class="cmpGrp"><button type="button" id="cmpPrev" class="ib" title="Previous page (Page Up)">‹</button><span id="cmpPgs"></span>' +
     '<button type="button" id="cmpNext" class="ib" title="Next page (Page Down)">›</button></span>' +
-    '<span class="cmpGrp" id="cmpNotes" role="group" aria-label="Comment on the Revised">' +
-    '<button type="button" class="ib" data-note="cloud" aria-pressed="false" title="Cloud: drag around the change, on the Revised">' + icon(RASM_ICONS.cloud) + '</button>' +
-    '<button type="button" class="ib" data-note="text" aria-pressed="false" title="Text: click where it goes, on the Revised">' + icon(RASM_ICONS['text-box']) + '</button>' +
-    '<button type="button" class="ib" data-note="callout" aria-pressed="false" title="Comment with an arrow: drag from the spot to where the text goes, on the Revised">' + icon(RASM_ICONS.callout) + '</button>' +
-    '<button type="button" class="ib" data-note="hl" aria-pressed="false" title="Highlight: drag over an area, on the Revised">' + icon(IC.hl) + '</button>' +
+    '<span class="cmpGrp" id="cmpNotes" role="group" aria-label="Comment on the drawings">' +
+    '<button type="button" class="ib" data-note="cloud" aria-pressed="false" title="Cloud: drag around the change">' + icon(RASM_ICONS.cloud) + '</button>' +
+    '<button type="button" class="ib" data-note="text" aria-pressed="false" title="Text: click where it goes">' + icon(RASM_ICONS['text-box']) + '</button>' +
+    '<button type="button" class="ib" data-note="callout" aria-pressed="false" title="Comment with an arrow: drag from the spot to where the text goes">' + icon(RASM_ICONS.callout) + '</button>' +
+    '<button type="button" class="ib" data-note="hl" aria-pressed="false" title="Highlight: drag over an area">' + icon(IC.hl) + '</button>' +
     '<button type="button" class="ib" id="cmpUndo" title="Undo the last comment made here (Ctrl+Z)" disabled>' + icon(RASM_ICONS.undo) + '</button>' +
     '<button type="button" id="cmpShow" aria-pressed="true" title="Show or hide the comments of both files">' + icon(EYE) + '<span>Comments</span></button></span>' +
     '<label class="cmpChk" id="cmpSyncL" title="Pan, zoom and page changes move both drawings together"><input type="checkbox" id="cmpSync" checked> Sync</label>' +
@@ -295,7 +296,8 @@
   async function drawSide(s) {
     s.task?.cancel(); s.task = null; dropDetail(s);
     const v = ++s.rev;
-    if (s.i === 1) N.ed?.(true);
+    if (N.ed?.side === s.i) N.ed(true);
+    if (N.op?.s === s) N.op = null;
     s.pg = null; drawMarks();
     if (!s.doc) return;
     if (!s.page.checkValidity() || !s.page.value) { status.textContent = T('Check the page number'); return; }
@@ -504,11 +506,19 @@
     if (C.fitted) fit();
   }
 
-  /* ---------- comments: marks of both files, and new ones on the Revised ---------- */
+  /* ---------- comments: marks of both files, and new ones on either ---------- */
   const NOTE_T = {
-    cloud: 'Drag around the change on the Revised. Esc ends.', text: 'Click on the Revised where the text goes. Esc ends.',
-    callout: 'Drag on the Revised from the spot to where the text goes. Esc ends.', hl: 'Drag over an area of the Revised. Esc ends.',
+    cloud: 'Drag around the change. Esc ends.', text: 'Click where the text goes. Esc ends.',
+    callout: 'Drag from the spot to where the text goes. Esc ends.', hl: 'Drag over an area. Esc ends.',
   };
+  /* the drawing a comment made in pane p belongs to: the one in that pane, or with both in one pane
+     the one selected above the drawings (the Revised with Both), which the message then names */
+  const noteSide = p => sides[C.mode === 'pair' ? p : tgt()];
+  function sayNote() {
+    if (!N.tool) return;
+    say(NOTE_T[N.tool]);
+    if (C.mode !== 'pair') status.textContent += ' ' + T('Comments go to the ' + NAMES[tgt()] + '.');
+  }
   /* the tab a side was taken from, while it is still open */
   const tabOf = s => (s.desc?.tab && TABS.includes(s.desc.tab) ? s.desc.tab : null);
   const unit = s => Math.max(s.w, s.h) / 850; // as UN() in app.js
@@ -526,9 +536,9 @@
       let h = '';
       for (const s of C.mode === 'pair' ? [sides[p]] : sides) {
         if (!s.pg) continue;
-        const t = N.show && tabOf(s), st = t && (t === curTab ? V : t.snap), list = st ? st.ann.filter(a => a.p === s.last) : [];
-        h += '<g data-m="' + s.i + '">' + (list.length ? svgOf(s, list, st.ann, st.cal) : '') + '</g>';
-        if (s.i === 1) h += '<g data-m="1" class="new"></g>';
+        const t = N.show && tabOf(s), st = t && (t === curTab && V.src === t.f ? V : t.snap), list = st ? st.ann.filter(a => a.p === s.last) : [];
+        for (const w of N.wait) if (t && w.tab === t && w.a.p === s.last) list.push({ id: -1, ...w.a }); // not in its tab yet
+        h += '<g data-m="' + s.i + '">' + (list.length ? svgOf(s, list, st.ann, st.cal) : '') + '</g><g data-m="' + s.i + '" class="new"></g>';
       }
       pane.querySelector('svg.cmpM').innerHTML = h;
     });
@@ -539,15 +549,15 @@
     N.ed?.place();
   }
   function noteUI() {
-    const on = !!sides[1].pg;
+    const on = sides.some(s => s.pg);
     for (const b of $('#cmpNotes').querySelectorAll('[data-note]')) { b.disabled = !on; b.setAttribute('aria-pressed', String(N.tool === b.dataset.note)); }
-    $('#cmpUndo').disabled = !(N.n && N.tab === curTab);
+    $('#cmpUndo').disabled = !N.done.length;
     $('#cmpShow').setAttribute('aria-pressed', String(N.show));
     sheets.classList.toggle('noting', !!N.tool);
   }
   function noteOff(quiet) {
     N.gen++; N.ed?.(true);
-    if (N.op) { N.op = null; drawNew(null); }
+    if (N.op) { const s = N.op.s; N.op = null; drawNew(s, null); }
     if (!N.tool) return;
     N.tool = null; noteUI(); if (!quiet) say('');
   }
@@ -557,38 +567,53 @@
     noteOff(true);
     if (licLocked) { say(RO_MSG, true); return; }
     N.tool = k; const gen = N.gen; noteUI();
-    if (solo() === 0) setSolo(null);
     if (!N.show) showNotes(true);
     if (!(await noteTab(gen))) { if (gen === N.gen) { N.tool = null; noteUI(); } return; }
-    if (gen === N.gen) { noteUI(); say(NOTE_T[k]); }
+    if (gen === N.gen) { noteUI(); sayNote(); }
   }
-  /* brings the Revised file on screen in its own tab. A file chosen from the computer, or whose tab
-     was closed, is opened in a tab first and the comparison goes on from that tab, same page and view */
+  /* both files need a tab for their comments. A file chosen from the computer, or whose tab was
+     closed, is opened in one, and the comparison goes on from that tab with the same page and view */
   async function noteTab(gen) {
-    const s = sides[1], d = s.desc, was = tabOf(s);
-    if (!d || !s.pg) return false;
-    const f = was ? was.f : d.kind === 'path' ? { name: d.name, _path: d.path } : d.kind === 'file' ? d.file : d.f;
-    if (!was || was !== curTab) {
-      say('Opening the Revised in its tab…');
-      const ok = f && await openTab(f, was ? undefined : d.pwd);
-      if (gen !== N.gen || s.desc !== d || !dialog.open) return false;
-      if (!ok || !curTab) { say('The Revised could not be opened in a tab, so comments cannot be added to it.'); return false; }
+    for (const s of sides) {
+      const d = s.desc, was = tabOf(s); if (!d || !s.pg || (was && sameTab(d, was))) continue;
+      if (!was) {
+        say('Opening the ' + NAMES[s.i] + ' in its tab…');
+        const f = d.kind === 'path' ? { name: d.name, _path: d.path } : d.kind === 'file' ? d.file : d.f;
+        const ok = f && await openTab(f, d.pwd);
+        if (gen !== N.gen || s.desc !== d || !dialog.open) return false;
+        if (!ok || !curTab) { say(NO_TAB(s.i)); return false; }
+      }
+      await useOpen(s, was || curTab, { page: s.last, resume: true });
+      if (gen !== N.gen || !dialog.open) return false;
     }
-    if (V.locked) { say('The Revised is signed and locked. Comments cannot be added to it.'); return false; }
-    if (N.tab !== curTab) { N.tab = curTab; N.n = N.redo = 0; }
-    if (!was || !sameTab(d, curTab)) await useOpen(s, curTab, { page: s.last, resume: true });
-    return gen === N.gen && dialog.open && !!s.pg;
+    return sides.some(s => s.pg);
   }
-  async function noteAdd(a, tab) {
-    if (curTab !== tab && !(TABS.includes(tab) && await openTab(tab.f) && curTab === tab)) { say('The Revised could not be opened in a tab, so comments cannot be added to it.'); return; }
-    if (V.locked || licLocked) return;
-    addAnn(a); N.n++; N.redo = 0; drawMarks();
+  const NO_TAB = i => 'The ' + NAMES[i] + ' could not be opened in a tab, so comments cannot be added to it.';
+  /* adding, undo and redo run one after another: each may first bring another tab on screen */
+  const inTurn = fn => (N.q = N.q.then(fn).catch(e => diag('compare-note', { e: String(e?.message || e).slice(0, 80) })));
+  const front = async tab => curTab === tab || (TABS.includes(tab) && await openTab(tab.f) && curTab === tab);
+  function noteAdd(a, tab, i) {
+    const w = { a, tab }; N.wait.push(w); drawMarks();
+    return inTurn(async () => {
+      let no = '';
+      try {
+        if (!(await front(tab))) no = NO_TAB(i);
+        else {
+          if (V.locked) no = 'The ' + NAMES[i] + ' is signed and locked. Comments cannot be added to it.';
+          else if (!licLocked) { addAnn(a); N.done.push(tab); N.redo = []; if (!dialog.open) goTo(a.p); }
+        }
+      } finally { N.wait.splice(N.wait.indexOf(w), 1); }
+      if (!dialog.open) { if (no) toast(T(no), 5000); return; }
+      drawMarks(); if (no) { noteOff(true); say(no); }
+    });
   }
-  function noteStep(back) {
-    if (N.tab !== curTab || !(back ? N.n : N.redo)) return;
-    if (back) { undo(); N.n--; N.redo++; } else { redo(); N.n++; N.redo--; }
+  const noteStep = back => inTurn(async () => {
+    const from = back ? N.done : N.redo, tab = from[from.length - 1];
+    if (!tab || !dialog.open || !(await front(tab)) || V.locked) return;
+    from.pop(); (back ? N.redo : N.done).push(tab);
+    if (back) undo(); else redo();
     drawMarks();
-  }
+  });
   function showNotes(on) {
     N.show = on; if (!on) noteOff();
     drawMarks();
@@ -597,43 +622,44 @@
       s.pg.getAnnotations().then(l => { if (v === s.rev && l.some(a => a.subtype !== 'Widget' && a.subtype !== 'Link')) drawSide(s); }).catch(() => {});
     }
   }
-  /* a point of a pane as a point of the Revised page, in the marks' own coordinates (origin at the
+  /* a point of a pane as a point of the page of side s, in the marks' own coordinates (origin at the
      bottom left), kept on the sheet */
-  function notePt(p, pt) {
-    const s = sides[1], q = Mside(s, p).inverse().transformPoint(pt);
+  function notePt(s, p, pt) {
+    const q = Mside(s, p).inverse().transformPoint(pt);
     return [Math.min(s.w, Math.max(0, q.x)), s.h - Math.min(s.h, Math.max(0, q.y))];
   }
   function noteMark(o) {
-    const s = sides[1], U = unit(s), a = { p: s.last, c: V.color }, r = [Math.min(o.a[0], o.b[0]), Math.min(o.a[1], o.b[1]), Math.max(o.a[0], o.b[0]), Math.max(o.a[1], o.b[1])];
+    const s = o.s, U = unit(s), a = { p: s.last, c: V.color }, r = [Math.min(o.a[0], o.b[0]), Math.min(o.a[1], o.b[1]), Math.max(o.a[0], o.b[0]), Math.max(o.a[1], o.b[1])];
     if (o.k === 'cloud') return { ...a, type: 'rect', cloud: true, w: 2 * U * V.sz, r };
     if (o.k === 'hl') return hlNew({ ...a, type: 'hl', rects: [r] });
     return { ...a, id: -1, type: 'arrow', fx: o.b[0], fy: o.b[1], tx: o.a[0], ty: o.a[1] }; // callout, while it is drawn
   }
-  function drawNew(a) {
-    const s = sides[1], g = sheets.querySelector('.cmpM>g.new'); if (!g) return;
+  function drawNew(s, a) {
+    const g = sheets.querySelector('.cmpM>g.new[data-m="' + s.i + '"]'); if (!g) return;
     g.innerHTML = a ? svgOf(s, [{ id: -1, ...a }], [], NOCAL) : '';
   }
   function noteEnd() {
-    const o = N.op, s = sides[1], U = unit(s); N.op = null; if (!o) return;
+    const o = N.op; N.op = null; if (!o) return;
+    const s = o.s, U = unit(s);
     const far = Math.hypot(o.a[0] - o.b[0], o.a[1] - o.b[1]), w = Math.abs(o.a[0] - o.b[0]), h = Math.abs(o.a[1] - o.b[1]);
-    if (o.k === 'text') { noteText(o.p, o.a); return; }
-    if (o.k === 'callout') { noteText(o.p, far > 14 * U ? o.b : [Math.min(s.w - 60 * U, o.a[0] + 40 * U), Math.min(s.h, o.a[1] + 30 * U)], o.a); return; }
-    drawNew(null);
-    if (Math.min(w, h) > (o.k === 'hl' ? 2 : 4) * U) noteAdd(noteMark(o), N.tab);
+    if (o.k === 'text') { noteText(s, o.p, o.a); return; }
+    if (o.k === 'callout') { noteText(s, o.p, far > 14 * U ? o.b : [Math.min(s.w - 60 * U, o.a[0] + 40 * U), Math.min(s.h, o.a[1] + 30 * U)], o.a); return; }
+    drawNew(s, null);
+    if (Math.min(w, h) > (o.k === 'hl' ? 2 : 4) * U) noteAdd(noteMark(o), tabOf(s), s.i);
   }
   /* the text of a note, typed right on the drawing: a click elsewhere or Ctrl+Enter adds it, Esc drops it */
-  function noteText(p, at, tip) {
-    const s = sides[1], tab = N.tab, page = s.last, size = 14 * unit(s) * V.sz, pane = C.panes[p], c = V.color;
+  function noteText(s, p, at, tip) {
+    const tab = tabOf(s), page = s.last, size = 14 * unit(s) * V.sz, pane = C.panes[p], c = V.color;
     const ta = mk('textarea', 'ed cmpEd'); ta.rows = 1; ta.dir = 'auto'; ta.placeholder = T('Write the comment, then click outside'); ta.setAttribute('aria-label', T('Comment text'));
     ta.style.color = c; pane.append(ta);
     let done = false;
     const fin = ok => {
       if (done) return; done = true; N.ed = null;
-      const text = ta.value.trim(); ta.remove(); drawNew(null);
+      const text = ta.value.trim(); ta.remove(); drawNew(s, null);
       if (!ok || !text) return;
       const a = { type: tip ? 'callout' : 'text', p: page, x: at[0], y: at[1], text, size, c };
       if (tip) { a.tx = tip[0]; a.ty = tip[1]; }
-      noteAdd(a, tab);
+      noteAdd(a, tab, s.i);
     };
     fin.place = () => {
       const M = Mside(s, p), q = M.transformPoint({ x: at[0], y: s.h - at[1] }), k = Math.hypot(M.a, M.b);
@@ -642,7 +668,7 @@
     ta.oninput = () => { ta.rows = ta.value.split('\n').length; };
     ta.onblur = () => fin(true);
     ta.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); fin(false); } else if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); fin(true); } };
-    N.ed = fin; fin.place(); ta.focus();
+    fin.side = s.i; N.ed = fin; fin.place(); ta.focus();
   }
   $('#cmpNotes').addEventListener('click', e => { const b = e.target.closest('[data-note]'); if (b) setNote(b.dataset.note); });
   $('#cmpUndo').onclick = () => noteStep(true);
@@ -659,9 +685,9 @@
     }
     if (C.pick) { pickAt(C.mode === 'pair' ? p : -1, pt); e.preventDefault(); return; }
     if (N.ed) { N.ed(true); e.preventDefault(); return; } // a click outside the text only finishes it
-    /* beside the Revised (the Original's pane) dragging still moves the view */
-    if (N.tool && (C.mode !== 'pair' || p === 1) && N.tab === curTab && sides[1].pg) {
-      const a = notePt(p, pt); N.op = { k: N.tool, p, a, b: a };
+    const ns = N.tool && noteSide(p);
+    if (ns && ns.pg && tabOf(ns)) {
+      const a = notePt(ns, p, pt); N.op = { k: N.tool, s: ns, p, a, b: a };
       pane.setPointerCapture?.(e.pointerId); e.preventDefault(); return;
     }
     const h = e.target.closest('[data-h]');
@@ -675,7 +701,7 @@
     pane.setPointerCapture?.(e.pointerId); pane.classList.add('drag'); e.preventDefault();
   });
   sheets.addEventListener('pointermove', e => {
-    if (N.op) { const o = N.op; o.b = notePt(o.p, local(C.panes[o.p], e)); if (o.k !== 'text') drawNew(noteMark(o)); return; }
+    if (N.op) { const o = N.op; o.b = notePt(o.s, o.p, local(C.panes[o.p], e)); if (o.k !== 'text') drawNew(o.s, noteMark(o)); return; }
     const d = C.drag; if (!d) return;
     const pane = C.panes[d.p]; if (!pane) return;
     if (d.kind === 'pan' || d.kind === 'al') {
@@ -693,7 +719,7 @@
   });
   const up = () => { if (C.drag) { C.panes.forEach(p => p.classList.remove('drag')); C.drag = null; } };
   sheets.addEventListener('pointerup', () => { if (N.op) noteEnd(); else up(); });
-  sheets.addEventListener('pointercancel', () => { if (N.op) { N.op = null; drawNew(null); } up(); });
+  sheets.addEventListener('pointercancel', () => { if (N.op) { const s = N.op.s; N.op = null; drawNew(s, null); } up(); });
   const touch = p => { if (C.act !== p) { C.act = p; place(); pagesUI(); } };
   sheets.addEventListener('click', e => {
     const b = e.target.closest('.cmpTools button'); if (!b) return;
@@ -702,7 +728,7 @@
   });
   /* double click: closer at that point, and back to the whole page when already closer */
   sheets.addEventListener('dblclick', e => {
-    const pane = e.target.closest('.cmpPane'); if (!pane || C.pick || e.target.closest('.cmpTools,.cmpEd,[data-h]') || (N.tool && (C.mode !== 'pair' || pane.dataset.p === '1'))) return;
+    const pane = e.target.closest('.cmpPane'); if (!pane || C.pick || e.target.closest('.cmpTools,.cmpEd,[data-h]') || N.tool) return;
     if (C.fitted) zoomAt(2.5, +pane.dataset.p, local(pane, e)); else fit('p');
   });
   /* wheel / touchpad pinch (ctrl+wheel) zoom the common view only; never a layer */
@@ -720,7 +746,7 @@
   const onKey = e => {
     if (e.key === 'Escape' && !menu.hidden) { closeMenu(true); e.preventDefault(); return; }
     if (e.key === 'Escape' && C.pick) { pickEnd(); say(''); e.preventDefault(); return; }
-    if (e.key === 'Escape' && N.op) { N.op = null; drawNew(null); e.preventDefault(); return; }
+    if (e.key === 'Escape' && N.op) { const s = N.op.s; N.op = null; drawNew(s, null); e.preventDefault(); return; }
     if (e.key === 'Escape' && N.tool) { noteOff(); e.preventDefault(); return; }
     if (e.key === 'Escape' && C.full) { setFullCmp(false); e.preventDefault(); return; }
     if (e.key === 'F11') { setFullCmp(!C.full); e.preventDefault(); return; }
@@ -755,9 +781,9 @@
   addEventListener('keydown', e => { if (dialog.open && e.target === document.body && document.querySelectorAll('dialog[open]').length === 1) onKey(e); }, true);
 
   /* ---------- controls ---------- */
-  function setMode(m) { C.mode = m; if (!C.pickFrom) C.pick = null; layout(); pagesUI(); }
+  function setMode(m) { C.mode = m; if (!C.pickFrom) C.pick = null; layout(); pagesUI(); sayNote(); }
   $('#compareMode').onchange = () => { if (C.pick) pickEnd(); setMode($('#compareMode').value); };
-  function setLayerSel(l) { C.layer = l; layerUI(); }
+  function setLayerSel(l) { C.layer = l; layerUI(); sayNote(); }
   $('#cmpLayers').onclick = e => { const b = e.target.closest('button[data-l]'); if (b) setLayerSel(b.dataset.l); };
   $('#cmpLayers').onkeydown = e => {
     const order = ['both', 'o', 'r'], k = e.key, n = order.indexOf(C.layer);
@@ -860,7 +886,7 @@
   }
   /* load one side from a file reference. The generation is taken first, before any await */
   async function setSource(s, desc, opt = {}) {
-    if (s.i === 1 && !opt.resume) noteOff(true);
+    if (!opt.resume) noteOff(true);
     const version = ++s.version; ++s.rev;
     s.task?.cancel(); s.task = null; dropDetail(s);
     kill(s.doc); s.doc = null; s.pg = null; s.w = 0; s.n = 0;
@@ -1014,8 +1040,9 @@
   $('#closeCompare').onclick = () => dialog.close();
   dialog.onclose = () => {
     noteOff(true); closeMenu(); setFullCmp(false);
-    if (N.n && N.tab === curTab && V.doc) goTo(sides[1].last); // the tab shows the page just commented on
-    N.n = N.redo = 0;
+    { const s = N.done.length && sides.find(s => tabOf(s) === N.done[N.done.length - 1]); // the tab shows the page just commented on
+      if (s && tabOf(s) === curTab && V.doc) goTo(s.last); }
+    N.done = []; N.redo = [];
     C.gen++; ++detailRev; clearTimeout(detailT); clearTimeout(diffT);
     for (const task of renders) task.cancel(); // each running render cancelled exactly once
     renders.clear();
@@ -1075,12 +1102,15 @@
     'Show only this drawing, larger': 'عرض هذا المخطط وحده مكبَّرًا', 'Show both drawings': 'عرض المخططين معًا',
   };
   Object.assign(add3, {
-    'Comments': 'التعليقات', 'Comment on the Revised': 'التعليق على المعدَّل', 'Comment text': 'نص التعليق', 'Write the comment, then click outside': 'اكتب التعليق ثم انقر خارجه',
-    'Cloud: drag around the change, on the Revised': 'سحابة: اسحب حول التغيير على المعدَّل', 'Text: click where it goes, on the Revised': 'نص: انقر موضعه على المعدَّل',
-    'Comment with an arrow: drag from the spot to where the text goes, on the Revised': 'تعليق بسهم: اسحب من الموضع إلى مكان النص على المعدَّل', 'Highlight: drag over an area, on the Revised': 'تظليل: اسحب فوق مساحة على المعدَّل',
+    'Comments': 'التعليقات', 'Comment on the drawings': 'التعليق على المخططين', 'Comment text': 'نص التعليق', 'Write the comment, then click outside': 'اكتب التعليق ثم انقر خارجه',
+    'Cloud: drag around the change': 'سحابة: اسحب حول التغيير', 'Text: click where it goes': 'نص: انقر موضعه',
+    'Comment with an arrow: drag from the spot to where the text goes': 'تعليق بسهم: اسحب من الموضع إلى مكان النص', 'Highlight: drag over an area': 'تظليل: اسحب فوق مساحة',
     'Undo the last comment made here (Ctrl+Z)': 'تراجع عن آخر تعليق أضفته هنا (Ctrl+Z)', 'Show or hide the comments of both files': 'إظهار تعليقات الملفين أو إخفاؤها',
-    'Drag around the change on the Revised. Esc ends.': 'اسحب حول التغيير على المعدَّل. Esc للإنهاء.', 'Click on the Revised where the text goes. Esc ends.': 'انقر على المعدَّل حيث تريد النص. Esc للإنهاء.',
-    'Drag on the Revised from the spot to where the text goes. Esc ends.': 'اسحب على المعدَّل من الموضع إلى مكان النص. Esc للإنهاء.', 'Drag over an area of the Revised. Esc ends.': 'اسحب فوق مساحة من المعدَّل. Esc للإنهاء.',
+    'Drag around the change. Esc ends.': 'اسحب حول التغيير. Esc للإنهاء.', 'Click where the text goes. Esc ends.': 'انقر حيث تريد النص. Esc للإنهاء.',
+    'Drag from the spot to where the text goes. Esc ends.': 'اسحب من الموضع إلى مكان النص. Esc للإنهاء.', 'Drag over an area. Esc ends.': 'اسحب فوق مساحة. Esc للإنهاء.',
+    'Comments go to the Original.': 'تُضاف التعليقات إلى الأصلي.', 'Comments go to the Revised.': 'تُضاف التعليقات إلى المعدَّل.',
+    'Opening the Original in its tab…': 'جارٍ فتح الأصلي في تبويبه…', 'The Original could not be opened in a tab, so comments cannot be added to it.': 'تعذّر فتح الأصلي في تبويب، فلا يمكن إضافة تعليقات إليه.',
+    'The Original is signed and locked. Comments cannot be added to it.': 'الأصلي موقّع ومقفل، فلا يمكن إضافة تعليقات إليه.',
     'Opening the Revised in its tab…': 'جارٍ فتح المعدَّل في تبويبه…', 'The Revised could not be opened in a tab, so comments cannot be added to it.': 'تعذّر فتح المعدَّل في تبويب، فلا يمكن إضافة تعليقات إليه.',
     'The Revised is signed and locked. Comments cannot be added to it.': 'المعدَّل موقّع ومقفل، فلا يمكن إضافة تعليقات إليه.',
   });

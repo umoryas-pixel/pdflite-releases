@@ -994,7 +994,7 @@ button:not(:disabled):active{scale:.97}
 .cmpM{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;overflow:hidden}
 .cmpM *{pointer-events:none!important}
 .cmpPane .cmpEd{z-index:5;min-width:170px;padding:2px 4px;border:1.5px solid var(--acc);border-radius:4px;background:#fff;cursor:text}
-#reviewSheets.noting:not(.overlay) .cmpPane[data-p="1"],#reviewSheets.noting.overlay .cmpPane{cursor:crosshair}
+#reviewSheets.noting .cmpPane{cursor:crosshair}
 #cmpNotes{padding-inline:6px;border-inline:1px solid var(--line)}
 /* the bar of the comparison stays on one line on common laptop screens: these two keep their picture */
 @media(max-width:1500px){#cmpFull>span:last-child,#cmpSwap>span{display:none}}
