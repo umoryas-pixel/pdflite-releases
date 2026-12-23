@@ -37,6 +37,14 @@ const wsT = s => s;
     tools.before(b); lab(b, 'Compare');
     b.onclick = () => { $('#openCompare').onclick(); };
   }
+  /* Undo and Redo, always in view beside Save, whatever happens to the tool strip */
+  const save = $('#bSaveAs') || $('#bSave');
+  for (const [id, ic, text, title] of [['Undo', 'undo', 'Undo', 'Undo (Ctrl+Z)'], ['Redo', 'redo', '', 'Redo (Ctrl+Y)']]) {
+    const b = document.createElement('button'), src = $('#b' + id); b.id = 'h' + id; b.type = 'button'; b.className = 'ib doc'; b.title = title; b.setAttribute('aria-label', id);
+    b.innerHTML = RI(ic); b.disabled = true; save.before(b); if (text) lab(b, text);
+    b.onclick = () => src.onclick();
+    new MutationObserver(() => { b.disabled = src.disabled; }).observe(src, { attributes: true, attributeFilter: ['disabled'] });
+  }
   /* Project library: labelled, next to Compare */
   const refs = $('#bRefs');
   if (refs) { tools.before(refs); lab(refs, 'Project library'); }
@@ -228,7 +236,11 @@ function wsCtxEl() {
   /* the colour and weight controls move here from the tool strip (same buttons, same handlers) */
   const props = c.querySelector('.ctxProps'), sw = $('#mk .swg'), sz = $('#bSz');
   if (sw) { sw.insertAdjacentHTML('beforebegin', ''); props.appendChild(sw); }
-  if (sz) { const l = document.createElement('label'); l.className = 'ctxSz'; l.innerHTML = '<span class="ctxSzL"></span>'; l.appendChild(sz); props.appendChild(l); }
+  if (sz) { const l = document.createElement('span'); l.className = 'ctxSz'; l.innerHTML = '<span class="ctxSzL"></span>'; l.appendChild(sz); props.appendChild(l);
+    for (const [d, sign, title] of [[-1, '\u2212', 'Thinner or smaller'], [1, '+', 'Thicker or larger']]) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'ctxStep'; b.dataset.d = d; b.textContent = sign; b.title = title; b.setAttribute('aria-label', title);
+      b.onclick = () => stepSz(d); if (d < 0) sz.before(b); else sz.after(b);
+    } }
   /* the selected mark's own properties (markup2.js) sit in the strip, never over the page */
   const pb = typeof propBar === 'function' ? propBar() : null; if (pb) c.querySelector('.ctxSel').appendChild(pb);
   return c;
@@ -244,8 +256,8 @@ function wsCtx() {
   const hint = a && t === 'select' ? '' : wsT(WS_HINT[t] || '');
   c.querySelector('.ctxHint').textContent = hint;
   const textual = (a && (a.type === 'text' || a.type === 'callout')) || (!a && (t === 'text' || t === 'callout'));
-  const l = c.querySelector('.ctxSzL'); if (l) l.textContent = wsT(textual ? 'Text size (pt)' : 'Line weight (pt)'); // both are PDF points
-  const sz = $('#bSz'); if (sz) sz.title = wsT(a ? 'Size of the selected mark' : 'Size of new marks') + ' (' + szMin + '–' + szMax + ')';
+  const l = c.querySelector('.ctxSzL'); if (l) l.textContent = wsT(textual ? 'Text size (pt)' : lineMode() ? 'Line weight (pt)' : 'Size'); syncSz();
+  const sz = $('#bSz'); if (sz) sz.title = wsT(a ? 'Size of the selected mark' : 'Size of new marks') + (lineMode() ? '' : ' (' + szMin + '–' + szMax + ')');
   /* a highlight, underline or strikethrough has no line weight: its size is set by its corners */
   const lw = c.querySelector('.ctxSz'); if (lw) lw.hidden = a ? !!a.rects : (t === 'hl' || t === 'ul' || t === 'st');
   const none = t === 'pan' || t === 'select' && !a || t === 'cal' || t === 'redact' || t === 'edtext' || a && a.type === 'tedit';
@@ -318,6 +330,7 @@ if (WS.on) {
     'Draw along a length you know, then enter it.': 'ارسم على طول معروف لديك ثم أدخله.',
     'Draw boxes over what to remove, then Apply. Nothing is removed until you Apply.': 'ارسم مربعات فوق ما تريد إزالته ثم اضغط «تطبيق». لا يُزال شيء قبل التطبيق.',
     'Cloud': 'سحابة', 'Cloud: drag a box, the revision cloud is drawn around it': 'سحابة: ارسم مربعًا فتُرسم سحابة المراجعة حوله', 'Drag a box: the cloud is drawn around it. Right-click any shape to turn it into another.': 'ارسم مربعًا فتُرسم السحابة حوله. انقر أي شكل بالزر الأيمن لتحويله إلى شكل آخر.',
+    'Undo': 'تراجع', 'Redo': 'إعادة', 'Undo (Ctrl+Z)': 'تراجع (Ctrl+Z)', 'Redo (Ctrl+Y)': 'إعادة (Ctrl+Y)', 'Size': 'الحجم', 'Thinner or smaller': 'أرقّ أو أصغر', 'Thicker or larger': 'أسمك أو أكبر', 'Thinner line': 'خط أرقّ', 'Thicker line': 'خط أسمك', 'Line thickness': 'سماكة الخط',
     'Text size': 'حجم النص', 'Line weight': 'سماكة الخط', 'Text size (pt)': 'حجم النص (نقطة)', 'Line weight (pt)': 'سماكة الخط (نقطة)', 'Size of the selected mark': 'حجم العلامة المحددة', 'Size of new marks': 'حجم العلامات الجديدة',
     'Tool and mark properties': 'الأداة وخصائص العلامة', 'Reset to recommended layout': 'استعادة التخطيط الموصى به',
   };

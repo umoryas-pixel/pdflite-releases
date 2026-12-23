@@ -201,6 +201,9 @@ body:not(.has) #status .grow{flex:1}
 html[dir=rtl] #rec .rt small{text-align:right}
 #mk.v button{height:auto;min-height:36px}#mk.v button.on .lb{display:none}
 #bSz{font-variant-numeric:tabular-nums}
+.lws{display:inline-block;width:26px;border-radius:1px;background:currentColor;vertical-align:middle;flex:none}
+#bSz:has(.lws){display:inline-flex;align-items:center;gap:7px}
+#pop .lwp button{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;min-height:28px}.lwp .lws{width:64px}#pop .lwp button.on{background:var(--soft);color:var(--acc)}
 /* home screen */
 #empty{background:var(--soft);align-items:flex-start;overflow:auto;padding:44px 32px}
 #empty .home{width:100%;max-width:1040px;margin:0 auto;display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
@@ -825,6 +828,7 @@ body.has-ctx #main[data-dock=top] #axgPanel{top:calc(var(--mkh,0px) + var(--ctxh
 #ctx .ctxSz{display:inline-flex;align-items:center;gap:5px;color:var(--mut)}
 #ctx button{height:28px;padding:0 9px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
 #ctx #bCol{width:28px;padding:0}#ctx #bCol i{display:block;width:16px;height:16px;margin:auto;border-radius:4px;background:var(--cc)}
+#ctx .ctxStep{min-width:28px;padding:0;font-size:15px}
 #ctx .ctxSel:empty{display:none}
 #ctx #propBar{flex-wrap:nowrap;max-width:none;flex:none;position:static;transform:none;box-shadow:none;border:0;padding:0;background:transparent;z-index:auto}
 #main[data-dock=top] #ctx #propBar,body #ctx #propBar{top:auto}
@@ -972,6 +976,7 @@ dialog.rd[open]{display:flex;flex-direction:column}
 #cmenu .cmRow>span{font-size:13px;margin-inline-end:auto;padding-inline-end:12px}
 #cmenu .cmRow button{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;box-sizing:border-box;border:1px solid transparent}
 #cmenu .cmRow .ic{width:18px;height:18px;margin:0;stroke-width:1.6}
+#cmenu .cmRow .lws{width:18px}
 #cmenu .cmRow button.on{border-color:var(--acc);color:var(--acc);background:var(--soft)}
 #cmenu .cmRow button.sw{width:18px;height:18px;margin:0 2px;border-radius:50%}
 #cmenu .cmRow button.sw.on,#cmenu .cmRow button.sw:focus-visible,#cmenu .cmRow button.sw:hover{outline:2px solid var(--acc);outline-offset:1px;border-color:transparent}
@@ -992,7 +997,8 @@ dialog[open]::backdrop{animation:uiFade .13s ease-out}
 button:not(:disabled):active{scale:.97}
 /* comments inside the comparison */
 .cmpM{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;overflow:hidden}
-.cmpM *{pointer-events:none!important}
+.cmpM [data-id]{pointer-events:all;cursor:move}
+#reviewSheets.noting .cmpM [data-id]{cursor:crosshair}
 .cmpPane .cmpEd{z-index:5;min-width:170px;padding:2px 4px;border:1.5px solid var(--acc);border-radius:4px;background:#fff;cursor:text}
 #reviewSheets.noting .cmpPane{cursor:crosshair}
 #cmpNotes{padding-inline:6px;border-inline:1px solid var(--line)}

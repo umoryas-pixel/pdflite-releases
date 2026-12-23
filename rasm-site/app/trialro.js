@@ -54,7 +54,7 @@
   }
 
   /* buttons that change the document or open the choices of a tool that does */
-  const EDIT_BTNS = '#bSign,#bStamp,#bShape,#bMeas,#bLock,#bCrop,#bUndo,#bRedo,#bDel,#bRotL,#bRotR,' +
+  const EDIT_BTNS = '#bSign,#bStamp,#bShape,#bMeas,#bLock,#bCrop,#bUndo,#bRedo,#hUndo,#hRedo,#bDel,#bRotL,#bRotR,' +
     '#mk [data-tool]:not([data-tool="select"]):not([data-tool="pan"]):not([data-tool="hand"]),[data-ws="redact"]';
   document.addEventListener('click', e => {
     if (!licLocked || !e.target.closest || !e.target.closest(EDIT_BTNS)) return;
