@@ -226,6 +226,7 @@ licUI();setInterval(licUI,6e5);addEventListener('focus',licUI);
 setTimeout(()=>{if(licStatus().state!=='licensed'){if(localStorage.pl_dev)licCheck();if(+localStorage.pl_wait>Date.now()-864e5&&!actTimer)startWait()}},4000);
 addEventListener('focus',()=>{if(+localStorage.pl_wait>Date.now()-864e5&&licStatus().state!=='licensed')licCheck()});
 const NEWS={
+  '1.0.15':['Comment while comparing: a cloud, text, a comment with an arrow or a highlight, drawn on the Revised. It is added to that file in its tab, with Undo, and saved only when you save.','Compare shows the comments of both files, also those not saved yet, with a button to hide them.','Rulers around the page, if you want them: the ruler button at the bottom turns them on, in mm, cm, inches, points or the scale of the drawing.'],
   '1.0.14':['Smoother to use: zoom with the buttons or Ctrl and the wheel glides instead of jumping, also in very long files, and the middle of the view or the spot under the pointer stays in place.','Next page, Page Down and the arrow keys glide; a far page still shows at once. In single page view one scroll turns one page.','Menus, windows and the side panel appear softly, and buttons answer the press.'],
   '1.0.13':['Compare starts from the files open in Rasm: two open files are compared at once, and each drawing is chosen from a list of the open files.'],
   '1.0.12':['Compare: choose either drawing from the files already open in Rasm.','Compare: full screen, one drawing shown alone and larger, zoom levels, page buttons, and double click to zoom in at a point.',
@@ -254,6 +255,7 @@ const NEWS={
    and a missing or damaged record say nothing. The record (rasm_ack) is its own, apart from the
    trial; the full notes are under Settings, Release notes. */
 const NEWS_AR={
+  '1.0.15':['التعليق أثناء المقارنة: سحابة أو نص أو تعليق بسهم أو تظليل ترسمه على المعدَّل، فيُضاف إلى الملف في تبويبه مع إمكان التراجع، ولا يُحفظ إلا حين تحفظ.','المقارنة تعرض تعليقات الملفين، حتى التي لم تُحفظ بعد، مع زر لإخفائها.','مسطرتان حول الصفحة لمن أرادهما: يشغّلهما زر المسطرة في الأسفل، بالملّيمتر أو السنتيمتر أو البوصة أو النقطة أو بمقياس الرسم.'],
   '1.0.14':['استخدام أسلس: التكبير بالأزرار أو بـ Ctrl والعجلة يتدرّج بنعومة بدل القفز، حتى في الملفات الطويلة جدًا، ويبقى وسط الشاشة أو موضع المؤشر ثابتًا.','الصفحة التالية وPage Down والأسهم تنزلق بنعومة، والصفحة البعيدة تظهر فورًا كما كانت. وفي عرض الصفحة الواحدة تقلب التمريرة الواحدة صفحة واحدة.','القوائم والنوافذ واللوحة الجانبية تظهر بنعومة، والأزرار تستجيب للضغط.'],
   '1.0.13':['تبدأ المقارنة من الملفات المفتوحة في رسم: إن كان المفتوح ملفين قورنا فورًا، ويُختار كل مخطط من قائمة الملفات المفتوحة.'],
   '1.0.12':['المقارنة: اختر أيًّا من المخططين من الملفات المفتوحة في رسم.','المقارنة: ملء الشاشة، وعرض مخطط واحد مكبَّرًا، ونسب للتكبير، وأزرار للتنقل بين الصفحات، ونقر مزدوج للتكبير عند موضع بعينه.',
@@ -702,7 +704,7 @@ async function draw(d){
     }
     const pg=await doc.getPage(n);if(doc!==V.doc||sc!==V.scale||!d.isConnected){d._r=0;return}
     const vp=pg.getViewport({scale:sc}),dpr=Math.min(window.devicePixelRatio||1,2,Math.sqrt(16e6/(vp.width*vp.height))),c=document.createElement('canvas');
-    d.style.width=vp.width+'px';d.style.height=vp.height+'px';
+    if(!GZ){d.style.width=vp.width+'px';d.style.height=vp.height+'px'} /* a zoom in progress has the page at its own size */
     if(d._stale&&d._stale._scale===sc&&d._stale._dpr===dpr){
       d._c=d._stale;d._stale=null;d._r=0;return;
     }
