@@ -1,6 +1,6 @@
 {
-  "version": "1.0.17",
-  "mode": "done",
-  "site_overlay": "site-files-1.0.17.zip",
-  "attempt": 2
+  "version": "1.0.18",
+  "mode": "publish",
+  "site_overlay": "site-files-1.0.18.zip",
+  "attempt": 1
 }
