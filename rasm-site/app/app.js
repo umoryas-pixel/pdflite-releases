@@ -226,6 +226,8 @@ licUI();setInterval(licUI,6e5);addEventListener('focus',licUI);
 setTimeout(()=>{if(licStatus().state!=='licensed'){if(localStorage.pl_dev)licCheck();if(+localStorage.pl_wait>Date.now()-864e5&&!actTimer)startWait()}},4000);
 addEventListener('focus',()=>{if(+localStorage.pl_wait>Date.now()-864e5&&licStatus().state!=='licensed')licCheck()});
 const NEWS={
+  '1.0.20':['Each open file can have its own window again: press the button beside the tabs, right-click a tab, or drag the tab out.'],
+  '1.0.19':['Compare: drawings are sharp at every zoom. Each sheet is drawn for the pixels of your screen, so thin lines and small text no longer fade or vanish, also in Overlay and Difference.','Difference now also finds changes in light grey lines, and a large drawing appears while it is being drawn.'],
   '1.0.18':['Compare: turning the Guide button off now takes the guide off the drawings. Turned on again, it is where you left it.'],
   '1.0.17':['Shapes: choose the line thickness from samples in the strip or with a right click on the shape; − and + make it thinner or thicker.','A shape just drawn can be resized at once from the squares and circles around it, also in the comparison. Pens and polygons can be resized too.','Undo and Redo are always in view at the top, beside Save.'],
   '1.0.16':['Compare: comments can be drawn on the Original as well as the Revised. Each goes to its own file, and Undo works across both.'],
@@ -258,6 +260,8 @@ const NEWS={
    and a missing or damaged record say nothing. The record (rasm_ack) is its own, apart from the
    trial; the full notes are under Settings, Release notes. */
 const NEWS_AR={
+  '1.0.20':['عاد بإمكانك فتح كل ملف في نافذة مستقلة: اضغط الزر المجاور للتبويبات، أو انقر التبويب بالزر الأيمن، أو اسحبه إلى الخارج.'],
+  '1.0.19':['المقارنة: صارت المخططات واضحة عند كل درجة تكبير، إذ يُرسم كل مخطط بدقة شاشتك، فلا تبهت الخطوط الرفيعة والنصوص الصغيرة ولا تختفي، وكذلك في التراكب والفرق.','صار وضع الفرق يكشف التغييرات في الخطوط الرمادية الفاتحة أيضًا، ويظهر المخطط الكبير أثناء رسمه.'],
   '1.0.18':['المقارنة: صار إلغاء زر «المحور» يزيل المحور من المخططين، ويعود إلى موضعه نفسه عند تشغيله من جديد.'],
   '1.0.17':['الأشكال: اختر سماكة الخط من عينات في الشريط أو بالنقر على الشكل بالزر الأيمن، وزرّا − و+ يرققانه أو يزيدانه سماكة.','يمكن تغيير حجم الشكل فور رسمه من المقابض حوله، وكذلك داخل المقارنة، وصار ذلك ممكنًا لخط القلم والمضلعات أيضًا.','زرّا التراجع والإعادة ظاهران دائمًا في الأعلى بجوار «حفظ».'],
   '1.0.16':['المقارنة: صار التعليق ممكنًا على الملف الأصلي كما هو على المعدَّل، ويُضاف كل تعليق إلى ملفه، ويعمل التراجع في الاثنين.'],
@@ -2391,11 +2395,12 @@ function restoreSnap(f,n){
     form:n.form||null,pageOps:n.pageOps||[],dirty:!!n.dirty,reloadPending:n.rp||null,ocr:n.ocr||null,
     fit:n.fit,fitMode:n.fitMode,scale:n.scale,cur:Math.min(V.doc.numPages,Math.max(1,n.cur||1))});
 }
+const WIN_IC='<path d="M14 4h6v6"/><path d="m20 4-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>';
 const tabDirty=t=>t===curTab?!!V.dirty:!!(t.snap&&t.snap.dirty);
 function renderTabs(){
   window.RasmDesk?.sync();
   const el=$('#dtabs'),show=TABS.length>=2,changed=el.hidden===show;el.hidden=!show;
-  const html=TABS.map((t,i)=>'<div class="dt'+(t===curTab?' on':'')+'" data-i="'+i+'" title="'+esc(t.f._path||t.name)+'"><span>'+(tabDirty(t)?'• ':'')+esc(t.name)+'</span><button data-x="'+i+'" title="Close (Ctrl+W)">✕</button></div>').join('')+'<button class="plus" id="dtNew" title="Open another PDF (Ctrl+O)">+</button>';
+  const html=TABS.map((t,i)=>'<div class="dt'+(t===curTab?' on':'')+'" data-i="'+i+'" title="'+esc(t.f._path||t.name)+'"><span>'+(tabDirty(t)?'• ':'')+esc(t.name)+'</span><button data-x="'+i+'" title="Close (Ctrl+W)">✕</button></div>').join('')+'<button class="plus" id="dtNew" title="Open another PDF (Ctrl+O)">+</button>'+(canSplit()?'<button class="plus" id="dtWin" title="Move this file to its own window (or drag its tab out)" aria-label="Move this file to its own window">'+icon(WIN_IC)+'</button>':'');
   if(el._tabs!==html){el.innerHTML=html;el._tabs=html}
   // Opening a new document already reads the new dimensions in fitScale().
   if(changed&&curTab&&V.src===curTab.f)relayout();
@@ -2474,8 +2479,42 @@ async function closeTab(t,o){
   if(t===curTab){if(!discard)await flushDraft();TABS.splice(i,1);const nx=TABS[i]||TABS[i-1];curTab=null;if(T&&wp)inv('drop_made',{path:wp}).catch(()=>{});if(nx)await openTab(nx.f);else{closeDoc();renderTabs()}}
   else{TABS.splice(i,1);if(T&&wp)inv('drop_made',{path:wp}).catch(()=>{});renderTabs()}
   syncUnsaved();return true}
+/* a file leaves the tabs for a window of its own, beside this one. That window is another running
+   Rasm, so unsaved changes are asked about first, exactly as when the tab is closed */
+const canSplit=()=>!!T&&!PHONE&&!TOUCH;
+async function tabToWindow(t){
+  if(!canSplit()||!t||TABS.indexOf(t)<0||TABS.length<2)return false;
+  if(V.updLock){toast('Rasm is installing an update. Open the file again once it restarts.',6000);return false}
+  let discard=false;
+  if(tabDirty(t)){
+    const a=await askUnsaved([t.name]);if(a==='cancel'||TABS.indexOf(t)<0)return false;
+    if(a==='save'){if(t!==curTab){await openTab(t.f);if(curTab!==t)return false}if(!(await saveInPlace()))return false}
+    else discard=true}
+  const f=t.f,path=f._path;
+  if(!path){toast('Save this file on the computer first. Then it can have its own window.',6000);return false}
+  if(!(await closeTab(t,discard?{discard:true}:undefined)))return false;
+  try{await inv('new_window',{path});return true}
+  catch(e){diag('window.fail',{k:errKind(e)});await openTab(f);toast('The new window could not be opened: '+friendlyErr(e),6000);return false}}
+/* dragging a tab out of the row does the same. The row sits at the top of the window, so "out" is
+   well below it, or outside the window */
+{let d=null,skip=false;const row=$('#dtabs'),out=e=>{const r=row.getBoundingClientRect();return e.clientY>r.bottom+60||e.clientY<-20||e.clientX<-20||e.clientX>innerWidth+20};
+  const end=()=>{if(!d)return;d.el.classList.remove('out');d.tip?.remove();d=null};
+  row.addEventListener('pointerdown',e=>{skip=false;const el=e.button===0&&canSplit()&&!e.target.closest('[data-x]')&&e.target.closest('.dt');if(el&&TABS.length>1)d={t:TABS[+el.dataset.i],el,id:e.pointerId,x:e.clientX,y:e.clientY,on:false}});
+  addEventListener('pointermove',e=>{if(!d||e.pointerId!==d.id)return;
+    if(!d.on){if(Math.hypot(e.clientX-d.x,e.clientY-d.y)<8)return;d.on=true;try{row.setPointerCapture(d.id)}catch(_){}
+      d.tip=document.createElement('div');d.tip.id='dtDrag';document.body.appendChild(d.tip)}
+    const o=out(e);d.el.classList.toggle('out',o);d.tip.textContent=d.t.name+(o?' · '+(LANG==='ar'?'أفلته لفتحه في نافذة مستقلة':'release to open in its own window'):'');d.tip.classList.toggle('go',o);
+    d.tip.style.left=Math.max(6,Math.min(e.clientX+12,innerWidth-d.tip.offsetWidth-6))+'px';d.tip.style.top=Math.max(6,Math.min(e.clientY+14,innerHeight-40))+'px'});
+  addEventListener('pointerup',e=>{if(!d||e.pointerId!==d.id)return;const t=d.t,go=d.on&&out(e);skip=d.on;end();if(go)tabToWindow(t)});
+  addEventListener('pointercancel',end);addEventListener('blur',end);
+  addEventListener('keydown',e=>{if(e.key==='Escape'&&d){skip=true;end();e.preventDefault();e.stopPropagation()}},true);
+  row.addEventListener('click',e=>{if(skip){skip=false;e.stopImmediatePropagation()}},true)}
+$('#dtabs').addEventListener('contextmenu',e=>{const el=e.target.closest('.dt');if(!el)return;e.preventDefault();const t=TABS[+el.dataset.i];
+  showPop(el,'<div role="menu">'+(canSplit()&&TABS.length>1?'<button data-tab="win" role="menuitem">'+icon(WIN_IC)+'Move to its own window</button>':'')+'<button data-tab="close" role="menuitem">Close</button></div>');$('#pop')._tab=t});
+document.addEventListener('click',e=>{const b=e.target.closest('#pop [data-tab]');if(!b)return;e.stopImmediatePropagation();const t=$('#pop')._tab;hidePop();if(b.dataset.tab==='win')tabToWindow(t);else closeTab(t)},true);
 $('#dtabs').addEventListener('click',e=>{
   if(e.target.id==='dtNew'){pick();return}
+  if(e.target.closest('#dtWin')){tabToWindow(curTab);return}
   const x=e.target.closest('[data-x]');if(x){e.stopPropagation();closeTab(TABS[+x.dataset.x]);return}
   const d=e.target.closest('.dt');if(d)openTab(TABS[+d.dataset.i].f)});
 $('#dtabs').addEventListener('auxclick',e=>{if(e.button===1){const d=e.target.closest('.dt');if(d){e.preventDefault();closeTab(TABS[+d.dataset.i])}}});
@@ -3219,7 +3258,7 @@ const AR={
 'Opening…':'جارٍ الفتح…','Saving…':'جارٍ الحفظ…','Saved':'تم الحفظ','Saved with your markup':'تم الحفظ مع تعليقاتك','Open copy':'فتح النسخة','Save cancelled':'أُلغي الحفظ','Could not save the file':'تعذّر حفظ الملف','Copied':'تم النسخ','No text to copy':'لا يوجد نص للنسخ','Nothing to export':'لا يوجد ما يمكن تصديره','Click on the page to place it':'انقر على الصفحة لوضعه','That image looks empty':'تبدو هذه الصورة فارغة','Could not read that image':'تعذّر قراءة هذه الصورة','Could not draw markup':'تعذّر رسم التعليق','Could not keep markup between sessions (storage full)':'تعذّر حفظ التعليقات بين الجلسات (التخزين ممتلئ)','Storage is full — remove a saved stamp':'التخزين ممتلئ — احذف ختماً محفوظاً','Could not prepare the pages for printing.':'تعذّر تجهيز الصفحات للطباعة.','Export the markup list to a spreadsheet that opens in Excel.':'تصدير قائمة التعليقات إلى جدول بيانات يُفتح في Excel.','CSV spreadsheet':'جدول CSV','ZIP archive':'أرشيف ZIP',
 'Copy':'نسخ','Export':'تصدير','All markup':'كل التعليقات','Notes and callouts':'الملاحظات والتعليقات','Shapes and pen':'الأشكال والقلم','Stamps and signatures':'الأختام والتواقيع','Measure and count':'القياس والعدّ','Notes':'الملاحظات','Sort':'ترتيب','Filter':'تصفية',
 'APPROVED AS NOTED':'معتمد مع الملاحظات','APPROVED':'معتمد','REJECTED':'مرفوض','FOR CONSTRUCTION':'للتنفيذ','FOR INFORMATION':'للعلم','DRAFT':'مسودة','VOID':'ملغى','REVISE':'يُعدَّل',
-'Scale not set yet':'لم يُضبط المقياس بعد','Colour':'اللون','Changes the selected mark':'يغيّر العلامة المحددة','Size of new marks':'حجم العلامات الجديدة','Size (number) of new marks, or of the selected mark':'الحجم (رقم) للعلامات الجديدة أو للعلامة المحددة','Waiting for your payment… Rasm activates itself when it arrives.':'بانتظار الدفع… سيفعّل Rasm نفسه تلقائياً عند وصوله.','Already have a key? Paste it here (PDFL-…)':'لديك مفتاح؟ الصقه هنا (PDFL-…)','It takes a few seconds and keeps your settings.':'يستغرق ثوانٍ قليلة ولا يؤثر على إعداداتك.','Later':'لاحقاً','Skip this version':'تخطّي هذا الإصدار','Close':'إغلاق','Close (Ctrl+W)':'إغلاق (Ctrl+W)','Open another PDF (Ctrl+O)':'فتح ملف PDF آخر (Ctrl+O)','Open another PDF':'فتح ملف PDF آخر'
+'Scale not set yet':'لم يُضبط المقياس بعد','Move this file to its own window (or drag its tab out)':'نقل هذا الملف إلى نافذة مستقلة (أو اسحب تبويبه إلى الخارج)','Move this file to its own window':'نقل هذا الملف إلى نافذة مستقلة','Move to its own window':'نقل إلى نافذة مستقلة','Save this file on the computer first. Then it can have its own window.':'احفظ هذا الملف على الحاسوب أولًا، ثم يمكن فتحه في نافذة مستقلة.','Colour':'اللون','Changes the selected mark':'يغيّر العلامة المحددة','Size of new marks':'حجم العلامات الجديدة','Size (number) of new marks, or of the selected mark':'الحجم (رقم) للعلامات الجديدة أو للعلامة المحددة','Waiting for your payment… Rasm activates itself when it arrives.':'بانتظار الدفع… سيفعّل Rasm نفسه تلقائياً عند وصوله.','Already have a key? Paste it here (PDFL-…)':'لديك مفتاح؟ الصقه هنا (PDFL-…)','It takes a few seconds and keeps your settings.':'يستغرق ثوانٍ قليلة ولا يؤثر على إعداداتك.','Later':'لاحقاً','Skip this version':'تخطّي هذا الإصدار','Close':'إغلاق','Close (Ctrl+W)':'إغلاق (Ctrl+W)','Open another PDF (Ctrl+O)':'فتح ملف PDF آخر (Ctrl+O)','Open another PDF':'فتح ملف PDF آخر'
 };
 const ARP=[
  [/^(\d+) pages in this document$/,'$1 صفحة في هذا المستند'],
