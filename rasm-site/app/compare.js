@@ -23,9 +23,11 @@
  * drawn from that state only (renderFiles), never from separate CSS flags.
  *
  * Rendering. Each sheet is drawn once as a whole-sheet picture (longest side 2000 px) that
- * moves instantly with pan, zoom and layer moves (CSS transform). When the zoom needs more detail
- * than that picture has, only the visible part of the pane is rendered sharp, a moment after the
- * view stops moving; any older render still running is cancelled. Nothing is ever written into
+ * moves instantly with pan, zoom and layer moves (CSS transform). That picture is only a stand-in:
+ * made smaller by the browser it loses the thin lines of a drawing, made larger it is blurred. So a
+ * moment after the zoom stops, the sheet is drawn again for the exact pixels of the screen, larger
+ * or smaller (see "exact pictures"), and that picture is kept while the view only moves. The
+ * difference has its own exact picture in the same way. Nothing is ever written into
  * either PDF: alignment, guide and difference are view state of this dialog only.
  *
  * Comments. The marks of a file open in a tab are drawn over its sheet, unsaved ones too, straight
@@ -64,7 +66,8 @@
   const renders = new Set();
   const kill = d => { try { const r = typeof d?.destroy === 'function' ? d.destroy() : d?.loadingTask?.destroy?.(); r?.catch?.(() => {}); } catch (_) {} };
   const moved = a => a.dx !== 0 || a.dy !== 0 || a.rot !== 0 || a.sc !== 1;
-  let detailRev = 0, detailT = 0, diffT = 0;
+  let detailT = 0, diffT = 0, diffRev = 0;
+  const diffTasks = [];
   /* comments: the tool in hand, whether marks are shown, the tabs commented on in order (Undo goes
      back only over those, `redo` holds what it took back), comments on their way into their tab, the
      shape being drawn, the selected comment (side and id) and the text being typed */
@@ -191,7 +194,7 @@
     const n = C.mode === 'pair' ? 2 : 1;
     sheets.className = 'cmp-' + C.mode; sheets.classList.toggle('overlay', C.mode !== 'pair');
     for (const s of sides) { s.layer.remove(); dropDetail(s); }
-    C.diff?.remove();
+    C.diff?.remove(); dropDiffPic();
     C.panes = [];
     const panes = [];
     for (let p = 0; p < n; p++) {
@@ -220,7 +223,7 @@
     if (C.mode === 'diff') diffSoon(0);
   }
   function labels() {
-    const pg = s => s.doc ? ' · ' + T('page') + ' ' + s.page.value + (s.name ? ' · ' + s.name : '') : '';
+    const pg = s => s.doc ? ' · ' + T('page') + ' ' + s.page.value + (s.name ? ' · ' + s.name : '') + (s.task ? ' · ' + T('Drawing…') : '') : '';
     C.panes.forEach((pane, p) => {
       const lab = pane.querySelector('.cmpLab');
       if (C.mode === 'pair') { lab.innerHTML = '<span class="cmpTag t' + p + '"></span>'; lab.firstChild.textContent = T(NAMES[p]); lab.append(pg(sides[p])); }
@@ -244,7 +247,9 @@
     if (C.fitted) fit(); else place();
   }
   function opacity() { sides[1].layer.style.opacity = C.mode === 'overlay' ? $('#reviewOpacity').valueAsNumber / 100 : ''; }
-  function dropDetail(s) { s.dtask?.cancel(); s.dtask = null; s.detail?.remove(); s.detail = null; }
+  function dropTask(s) { s.dtask?.cancel(); s.dtask = null; s.dwant = null; }
+  function dropDetail(s) { dropTask(s); s.detail?.remove(); s.detail = null; dropDiffPic(); }
+  function dropDiffPic() { ++diffRev; for (const t of diffTasks.splice(0)) t.cancel(); C.diffWant = null; C.diffPic?.remove(); C.diffPic = null; }
   /* the Both / Original / Revised selector: shown in Overlay and Difference, state in text + aria */
   function layerUI() {
     const box = $('#cmpLayers'); box.hidden = C.mode === 'pair';
@@ -265,6 +270,8 @@
       s.base.style.transform = Mside(s, paneOf(s)).scale(1 / s.b).toString();
     }
     if (C.mode === 'diff' && C.diff && C.diffBox) { const d = C.diffBox; C.diff.style.transform = Vm(viewOf(0)).scale(1 / d.r).translate(d.x0, d.y0).scale(1 / d.k).toString(); }
+    for (const s of sides) if (s.detail) putPic(s.detail, Mside(s, paneOf(s)));
+    if (C.diffPic) putPic(C.diffPic, Vm(viewOf(0)));
     const k = viewOf(main()).k;
     $('#cmpZv').textContent = Math.round(k * 100 / (96 / 72)) + '%';
     placeMarks(); drawGuides(); scheduleDetail();
@@ -315,6 +322,8 @@
       s.base.width = Math.ceil(vp.width); s.base.height = Math.ceil(vp.height);
       const task = pg.render({ canvasContext: s.base.getContext('2d'), viewport: vp, annotationMode: s.am });
       s.task = task; renders.add(task);
+      /* a heavy sheet takes seconds: it is in its place and seen while it is being drawn */
+      labels(); if (C.fitted) fit(); else place();
       try { await task.promise; } finally { renders.delete(task); if (s.task === task) s.task = null; }
       if (v !== s.rev) return;
       s.pg = pg; s.last = s.page.valueAsNumber; pagesUI();
@@ -345,29 +354,88 @@
   function step(d) { if (!canStep(d)) return; for (const s of stepSides()) showPage(s, wantOf(s) + d); pagesUI(); }
 
   function say(k, raw) { status.dataset.k = raw ? '' : k; status.textContent = raw ? k : T(k); }
-  function scheduleDetail() {
-    ++detailRev; for (const s of sides) dropDetail(s);
-    clearTimeout(detailT); detailT = setTimeout(renderDetails, 180);
+  /* ---------- exact pictures: the sheets drawn for the pixels of the screen ---------- */
+  /* A picture is a canvas with cv.M, the matrix from page units (for the difference: scene units) to
+     its pixels. The whole sheet is drawn when that is not too large, so moving the view needs nothing
+     new; else the part in the window with some room around it. */
+  const PIC_MAX = 16e6, PIC_SIDE = 8192;
+  const corners = (M, x0, y0, x1, y1) => {
+    const q = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => M.transformPoint({ x, y })), xs = q.map(o => o.x), ys = q.map(o => o.y);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  };
+  const sameTurn = (A, B) => { const e = 1e-6 * Math.hypot(B.a, B.b); return ['a', 'b', 'c', 'd'].every(k => Math.abs(A[k] - B[k]) <= e); };
+  /* shows a picture where the view is now; without a change of zoom it stays on whole pixels */
+  function putPic(cv, M) {
+    const d = DPR(), N = new DOMMatrix().scale(d).multiply(M), T = N.multiply(cv.M.inverse());
+    if (sameTurn(cv.M, N)) { T.a = T.d = 1; T.b = T.c = 0; T.e = Math.round(T.e); T.f = Math.round(T.f); }
+    cv.style.transform = new DOMMatrix().scale(1 / d).multiply(T).toString();
   }
-  async function renderDetails() {
-    const tag = ++detailRev;
-    for (const s of sides) {
-      if (!s.pg || !s.layer.isConnected) continue;
-      const p = paneOf(s), pane = C.panes[p]; if (!pane) continue;
-      const W = pane.clientWidth, H = pane.clientHeight, dpr = DPR(); if (!W || !H) continue;
-      const M = Mside(s, p);
-      if (Math.hypot(M.a, M.b) * dpr <= s.b * 1.1) continue; // the whole-sheet picture is sharp enough
-      const cw = Math.round(W * dpr), ch = Math.round(H * dpr); if (cw * ch > 24e6) continue;
-      const cv = mk('canvas', 'detail'); cv.width = cw; cv.height = ch;
-      cv.style.width = W + 'px'; cv.style.height = H + 'px';
-      const task = s.pg.render({ canvasContext: cv.getContext('2d'), viewport: s.pg.getViewport({ scale: 1 }),
-        transform: [M.a * dpr, M.b * dpr, M.c * dpr, M.d * dpr, M.e * dpr, M.f * dpr], background: 'rgba(0,0,0,0)', annotationMode: s.am });
-      s.dtask = task; renders.add(task);
-      let ok = true;
-      try { await task.promise; } catch (_) { ok = false; } finally { renders.delete(task); if (s.dtask === task) s.dtask = null; }
-      if (tag !== detailRev) return;
-      if (ok && s.layer.isConnected) { s.detail?.remove(); s.detail = cv; s.layer.append(cv); }
+  /* the picture needed for matrix M and a sheet with box b in a pane: { M, w, h }, or null if nothing
+     of the sheet can be seen */
+  function picWant(M, b, pane, max) {
+    const d = DPR(), W = pane.clientWidth * d, H = pane.clientHeight * d; if (!W || !H) return null;
+    const N = new DOMMatrix().scale(d).multiply(M), [x0, y0, x1, y1] = corners(N, ...b).map((v, i) => (i < 2 ? Math.floor(v) : Math.ceil(v)));
+    const see = [Math.max(x0, 0), Math.max(y0, 0), Math.min(x1, W), Math.min(y1, H)]; if (see[2] <= see[0] || see[3] <= see[1]) return null;
+    let box = [x0, y0, x1, y1];
+    if ((x1 - x0) * (y1 - y0) > max || x1 - x0 > PIC_SIDE || y1 - y0 > PIC_SIDE) {
+      const m = W * H * 2.25 <= max && Math.max(W, H) * 1.5 <= PIC_SIDE ? 0.25 : 0;
+      box = [Math.max(x0, Math.floor(-W * m)), Math.max(y0, Math.floor(-H * m)), Math.min(x1, Math.ceil(W * (1 + m))), Math.min(y1, Math.ceil(H * (1 + m)))];
     }
+    return { N, see, M: new DOMMatrix().translate(-box[0], -box[1]).multiply(N), w: box[2] - box[0], h: box[3] - box[1] };
+  }
+  /* does a picture (made or being made) already show all that `want` needs? */
+  function picFits(pic, want) {
+    if (!pic || !sameTurn(pic.M, want.N)) return false;
+    const T = want.N.multiply(pic.M.inverse()), w = pic.w ?? pic.width, h = pic.h ?? pic.height;
+    return T.e <= want.see[0] + 1 && T.f <= want.see[1] + 1 && T.e + w >= want.see[2] - 1 && T.f + h >= want.see[3] - 1;
+  }
+  /* draws a sheet into a canvas, on its own white page, so nothing below shines through the lines */
+  function drawPic(s, want) {
+    const cv = mk('canvas'); cv.width = want.w; cv.height = want.h; cv.M = want.M;
+    const x = cv.getContext('2d'), m = want.M, t = [m.a, m.b, m.c, m.d, m.e, m.f];
+    x.setTransform(...t); x.fillStyle = '#fff'; x.fillRect(0, 0, s.w, s.h); x.setTransform(1, 0, 0, 1, 0, 0);
+    const task = s.pg.render({ canvasContext: x, viewport: s.pg.getViewport({ scale: 1 }), transform: t, background: 'rgba(0,0,0,0)', annotationMode: s.am });
+    renders.add(task);
+    return { cv, task, done: task.promise.then(() => true, () => false).finally(() => renders.delete(task)) };
+  }
+  function scheduleDetail() { clearTimeout(detailT); detailT = setTimeout(renderDetails, 150); }
+  function renderDetails() { if (!dialog.open) return; if (C.mode === 'diff') diffDetail(); else for (const s of sides) sideDetail(s); }
+  async function sideDetail(s) {
+    const pane = s.pg && s.layer.isConnected && C.panes[paneOf(s)]; if (!pane) return;
+    const want = picWant(Mside(s, paneOf(s)), [0, 0, s.w, s.h], pane, PIC_MAX);
+    if (!want || picFits(s.detail, want)) { dropTask(s); return; }
+    if (picFits(s.dwant, want)) return; // on its way
+    dropTask(s);
+    const d = drawPic(s, want); s.dtask = d.task; s.dwant = want;
+    const ok = await d.done; if (s.dtask !== d.task) return;
+    s.dtask = null; s.dwant = null;
+    if (!ok || !s.layer.isConnected) return;
+    d.cv.className = 'detail'; s.detail?.remove(); s.detail = d.cv; s.layer.append(d.cv); putPic(d.cv, Mside(s, paneOf(s)));
+  }
+  /* the difference: seen smaller than it was compared, every change keeps its colour however thin;
+     seen larger, the two sheets are drawn and compared again at that size */
+  async function diffDetail() {
+    const D = C.diffBox, pane = C.panes[0]; if (!D || !C.diffCls || !pane || !sides.every(s => s.pg)) return;
+    const b = [D.x0 / D.r, D.y0 / D.r, (D.x0 + C.diff.width / D.k) / D.r, (D.y0 + C.diff.height / D.k) / D.r];
+    const want = picWant(Vm(viewOf(0)), b, pane, 8e6); if (!want || picFits(C.diffPic, want) || picFits(C.diffWant, want)) return;
+    ++diffRev; for (const t of diffTasks.splice(0)) t.cancel();
+    const tag = diffRev, q = want.N.a, f = q / (D.r * D.k); C.diffWant = want;
+    let cv;
+    if (f <= 1.02) { cv = mk('canvas'); cv.width = want.w; cv.height = want.h; paintDiff(cv, shrinkDiff(C.diffCls, C.diff.width, C.diff.height, f, want.w, want.h, want.M.e + b[0] * q, want.M.f + b[1] * q)); }
+    else {
+      const two = sides.map((s, i) => drawPic(s, { ...want, M: want.M.multiply(Lm(i)) })); diffTasks.push(...two.map(t => t.task));
+      const ok = await Promise.all(two.map(t => t.done)); if (tag !== diffRev) return;
+      diffTasks.length = 0;
+      if (!ok.every(Boolean)) { C.diffWant = null; return; }
+      const [A, B] = two.map(({ cv: c }) => { const x = c.getContext('2d'); x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return x.getImageData(0, 0, c.width, c.height).data; });
+      cv = two[0].cv; paintDiff(cv, rasmDiff(A, B, want.w, want.h, Math.min(3, Math.max(1, Math.round(f)))).cls);
+    }
+    C.diffWant = null; cv.M = want.M; cv.className = 'sharp'; C.diffPic?.remove(); C.diffPic = cv; C.diff.after(cv); putPic(cv, Vm(viewOf(0)));
+  }
+  function paintDiff(cv, cls) {
+    const x = cv.getContext('2d'), img = x.createImageData(cv.width, cv.height), o = new Uint32Array(img.data.buffer);
+    for (let i = 0; i < o.length; i++) o[i] = DIFF_RGB[cls[i]];
+    x.globalCompositeOperation = 'source-over'; x.putImageData(img, 0, 0);
   }
 
   /* ---------- difference (visual, pixel based) ---------- */
@@ -375,6 +443,7 @@
   function computeDiff() {
     const a = sides[0], b = sides[1], leg = $('#cmpLegend');
     if (C.mode !== 'diff' || !C.diff) return;
+    dropDiffPic(); C.diffCls = null;
     if (!a.pg || !b.pg) { leg.querySelector('.cmpN').textContent = ''; return; }
     /* both sheets go through their own layer onto one common grid (scene units × r pixels), the
        union of both as aligned (IA-11), so nothing that lies off the other sheet is cropped */
@@ -398,7 +467,7 @@
     const A = x.getImageData(0, 0, W, H).data;
     const res = rasmDiff(A, B, W, H, 1);
     C.diff.width = W; C.diff.height = H; C.diffBox = { x0, y0, k, r, beyond }; C.diff.dataset.box = JSON.stringify(C.diffBox);
-    const out = C.diff.getContext('2d'), img = out.createImageData(W, H); img.data.set(res.px); out.putImageData(img, 0, 0);
+    C.diffCls = res.cls; paintDiff(C.diff, res.cls);
     const pct = res.ink ? (100 * (res.removed + res.added) / res.ink) : 0;
     /* a share of changed ink pixels, not of lines: said so, with what it is not */
     const n = leg.querySelector('.cmpN');
@@ -1126,11 +1195,11 @@
     { const s = N.done.length && sides.find(s => tabOf(s) === N.done[N.done.length - 1]); // the tab shows the page just commented on
       if (s && tabOf(s) === curTab && V.doc) goTo(s.last); }
     N.done = []; N.redo = [];
-    C.gen++; ++detailRev; clearTimeout(detailT); clearTimeout(diffT);
+    C.gen++; dropDiffPic(); clearTimeout(detailT); clearTimeout(diffT);
     for (const task of renders) task.cancel(); // each running render cancelled exactly once
     renders.clear();
     for (const s of sides) { s.task = null; s.dtask = null; release(s); }
-    sheets.replaceChildren(); C.panes = []; C.diff = null; C.diffBox = null;
+    sheets.replaceChildren(); C.panes = []; C.diff = null; C.diffBox = null; C.diffCls = null;
     if (C.pick) { const from = C.pickFrom; C.pick = null; C.pickFrom = null; if (from) C.mode = from; }
     C.drag = null;
   }
@@ -1169,7 +1238,7 @@
     'Alignment changes only this view. Neither PDF is changed. Arrow keys move the selected drawing by 1 pt (Shift: 10), [ and ] turn it by 0.1°.': 'المحاذاة تغيّر هذا العرض فقط ولا يتغير أيٌّ من الملفين. مفاتيح الأسهم تزيح المخطط المختار نقطة واحدة (مع Shift: عشرًا)، و[ و] تديره 0.1°.',
     'Page': 'صفحة', 'No file selected': 'لم يُختر ملف', 'Select Original PDF': 'اختر الملف الأصلي', 'Select Revised PDF': 'اختر الملف المعدَّل', 'Change file': 'تغيير الملف',
     'Change the Original file': 'تغيير الملف الأصلي', 'Change the Revised file': 'تغيير الملف المعدَّل', 'Retry': 'إعادة المحاولة', 'Use the new version': 'استخدام النسخة الجديدة',
-    'New comparison': 'مقارنة جديدة', 'Clear both files, the alignment and the guide': 'مسح الملفين والمحاذاة والمحور', 'Opening…': 'جارٍ الفتح…',
+    'New comparison': 'مقارنة جديدة', 'Clear both files, the alignment and the guide': 'مسح الملفين والمحاذاة والمحور', 'Opening…': 'جارٍ الفتح…', 'Drawing…': 'جارٍ الرسم…',
     'Hide the file choices': 'إخفاء اختيار الملفات', 'Show the file choices': 'إظهار اختيار الملفات', 'Reopening the comparison…': 'جارٍ استئناف المقارنة…',
     'The file could not be read. It may have been moved, renamed or deleted.': 'تعذّرت قراءة الملف؛ ربما نُقل أو غُيّر اسمه أو حُذف.',
     'This file has changed since you chose it. Use the new version, or choose another file.': 'تغيّر هذا الملف منذ اخترته. استخدم النسخة الجديدة أو اختر ملفًا آخر.',
@@ -1217,14 +1286,30 @@ function rasmAlign2(P, Q, w, h, allowScale) {
   return { dx: t.x - ctr.x + rc.x, dy: t.y - ctr.y + rc.y, rot, sc: s };
 }
 
-/* Pixel difference of two RGBA images of the same size. Ink = darker than a threshold. A pixel
+/* what a pixel of the difference is: white, light line, dark line, removed, added (the larger the
+   more it matters), and its colour as a little-endian RGBA number */
+const DIFF_RGB = new Uint32Array([0xffffffff, 0xffc8c8c8, 0xff969696, 0xff2626dc, 0xffeb6325]);
+/* a smaller picture (w x h, the first one's corner at ox, oy) of classes cw x ch at scale f: each
+   pixel shows the most important of those under it, so no thin line and no change is lost */
+function shrinkDiff(cls, cw, ch, f, w, h, ox, oy) {
+  const o = new Uint8Array(w * h), X = new Int32Array(cw);
+  for (let x = 0; x < cw; x++) { const v = Math.floor((x + 0.5) * f + ox); X[x] = v < 0 || v >= w ? -1 : v; }
+  for (let y = 0; y < ch; y++) {
+    const v = Math.floor((y + 0.5) * f + oy); if (v < 0 || v >= h) continue;
+    for (let x = 0, i = y * cw, q = v * w; x < cw; x++, i++) { const c = cls[i]; if (c && X[x] >= 0 && o[q + X[x]] < c) o[q + X[x]] = c; }
+  }
+  return o;
+}
+
+/* Pixel difference of two RGBA images of the same size. Ink = darker than a threshold, which the
+ * light grey of background lines passes too. A pixel
  * inked in only one image counts as changed only when the other has no ink within `tol` pixels,
  * which absorbs anti-aliasing and sub-pixel misregistration. Returns the coloured picture. */
 function rasmDiff(A, B, W, H, tol) {
-  const N = W * H, ma = new Uint8Array(N), mb = new Uint8Array(N);
+  const N = W * H, ma = new Uint8Array(N), mb = new Uint8Array(N), cls = new Uint8Array(N);
   for (let i = 0, j = 0; i < N; i++, j += 4) {
-    ma[i] = (A[j] * 3 + A[j + 1] * 6 + A[j + 2]) < 1700 ? 1 : 0;
-    mb[i] = (B[j] * 3 + B[j + 1] * 6 + B[j + 2]) < 1700 ? 1 : 0;
+    const a = A[j] * 3 + A[j + 1] * 6 + A[j + 2], b = B[j] * 3 + B[j + 1] * 6 + B[j + 2];
+    ma[i] = a < 2300 ? 1 : 0; mb[i] = b < 2300 ? 1 : 0; cls[i] = Math.min(a, b) < 1700 ? 2 : 1;
   }
   const dil = m => {
     if (!tol) return m;
@@ -1237,17 +1322,12 @@ function rasmDiff(A, B, W, H, tol) {
     }
     return o;
   };
-  const da = dil(ma), db = dil(mb), px = new Uint8ClampedArray(N * 4);
+  const da = dil(ma), db = dil(mb);
   let removed = 0, added = 0, ink = 0;
-  for (let i = 0, j = 0; i < N; i++, j += 4) {
-    let r = 255, g = 255, b = 255;
-    if (ma[i] || mb[i]) {
-      ink++;
-      if (ma[i] && !db[i]) { r = 220; g = 38; b = 38; removed++; }
-      else if (mb[i] && !da[i]) { r = 37; g = 99; b = 235; added++; }
-      else { r = g = b = 150; }
-    }
-    px[j] = r; px[j + 1] = g; px[j + 2] = b; px[j + 3] = 255;
+  for (let i = 0; i < N; i++) {
+    if (!ma[i] && !mb[i]) { cls[i] = 0; continue; }
+    ink++;
+    if (ma[i] && !db[i]) { cls[i] = 3; removed++; } else if (mb[i] && !da[i]) { cls[i] = 4; added++; }
   }
-  return { px, removed, added, ink };
+  return { cls, removed, added, ink };
 }

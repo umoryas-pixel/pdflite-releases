@@ -157,6 +157,8 @@ header:has(#dtabs:not([hidden])) #title{display:none}
 #dtabs{border:0;padding:0;background:none;gap:2px;align-items:center;min-width:0;flex:0 1 auto}
 #dtabs .dt{height:34px;padding:0 6px 0 12px;border-radius:9px;max-width:230px}
 #dtabs .dt.on{background:var(--card)}
+#dtabs #dtWin .ic{width:16px;height:16px;pointer-events:none}#dtabs .dt.out{opacity:.45}
+#dtDrag{position:fixed;z-index:2147483600;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 11px;border-radius:8px;background:var(--bg);color:var(--fg);border:1px solid var(--line);box-shadow:0 6px 20px #0003;font-size:13px;pointer-events:none}#dtDrag.go{border-color:var(--acc);color:var(--acc)}
 #dtabs .plus{width:34px;height:34px;padding:0;border-radius:8px}
 #bTools,#bSave{height:34px;padding:0 13px;display:inline-flex;align-items:center;gap:7px;flex:none}
 #bTools .ic,#bSave .ic{margin:0}
