@@ -1,0 +1,11 @@
+{
+  "version": "1.0.20",
+  "notes": "Each open file can have its own window again (button beside the tabs, right-click a tab, or drag it out). Compare: drawings are sharp at every zoom.",
+  "pub_date": "2026-12-24T05:46:54Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVReXBGeUZFbW9UY2F4YTM0dXplS0FoRFZna3FwMkw4VE1SZ0lIdlFwTHlublNIZHR0Rlg0MjBja05qR1p0bEtFSEN4eU5aYk9hS2s3NS95SC9BajEvdk5RQVdmMXl4VkFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDkxMjE0CWZpbGU6UmFzbV8xLjAuMjBfeDY0LXNldHVwLmV4ZQp5ZDBPdlIyWlpWczcxOW9rQUJTTkFtbzRrbVJ1dTMvaDlHY3RqUkoyT0VKaUhJSkpWUUdSYTJEcVFucXozcDRHeWNIbmFpYlppeUF4Z3k1aDJPUXFBZz09Cg==",
+      "url": "https://github.com/umoryas-pixel/pdflite-releases/releases/download/v1.0.20/Rasm_1.0.20_x64-setup.exe"
+    }
+  }
+}
