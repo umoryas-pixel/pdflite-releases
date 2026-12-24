@@ -1,6 +1,6 @@
 {
   "version": "1.0.12",
-  "mode": "android-test",
+  "mode": "done",
   "build": 10039,
   "apk": "Rasm-1.0.12-android-10039.apk",
   "notes": "Rasm for Android 1.0.12, test build 10039 (pdflite-desktop claude/project-thread-slvtcf @d893e79): a file Rasm closed on while opening is no longer reopened at every start (black-screen loop); at start only the front file opens, the other tabs open when tapped. Includes all 10038 fixes. Signed with the shared test key."
