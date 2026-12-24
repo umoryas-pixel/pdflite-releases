@@ -923,15 +923,18 @@
   $('#cmpReset').onclick = () => fit('p');
   $('#cmpSync').onchange = () => { C.sync = $('#cmpSync').checked; if (!C.sync) views[1] = { ...views[0] }; else if (C.act === 1 || C.solo === 1) views[0] = { ...views[1] }; soloUI(); pagesUI(); if (C.fitted) fit(); else place(); };
   /* RC2 handoff: one settings panel open at a time, so the drawings keep most of the window */
-  const toggle = (b, panel) => {
+  const toggle = panel => {
     const open = panel.hidden;
-    for (const [ob, op] of [[$('#cmpAlignB'), alignP], [$('#cmpGuideB'), guideP]]) { op.hidden = true; ob.setAttribute('aria-pressed', 'false'); }
-    panel.hidden = !open; b.setAttribute('aria-pressed', String(open));
+    alignP.hidden = guideP.hidden = true; panel.hidden = !open;
+    $('#cmpAlignB').setAttribute('aria-pressed', String(!alignP.hidden));
     if (C.fitted) setTimeout(() => fit(), 0);
   };
   $('#cmpFilesB').onclick = () => { C.filesOpen = !C.filesOpen; renderFiles(); if (C.fitted) setTimeout(() => fit(), 0); };
-  $('#cmpAlignB').onclick = () => toggle($('#cmpAlignB'), alignP);
-  $('#cmpGuideB').onclick = () => { toggle($('#cmpGuideB'), guideP); if (!guideP.hidden && !G.on) { G.on = true; $('#cgOn').checked = true; drawGuides(); } };
+  $('#cmpAlignB').onclick = () => toggle(alignP);
+  /* the button is lit while the guide is on the drawings: pressed again it takes the guide away with
+     its settings, and the guide comes back where it was */
+  const setGuide = on => { G.on = on; $('#cgOn').checked = on; $('#cmpGuideB').setAttribute('aria-pressed', String(on)); drawGuides(); };
+  $('#cmpGuideB').onclick = () => { setGuide(!G.on); if (guideP.hidden === G.on) toggle(guideP); };
   const num = (id, key) => { $(id).oninput = () => { const v = $(id).valueAsNumber; if (Number.isFinite(v) && (key !== 'sc' || v > 0)) setLayer(tgt(), { [key]: v }, 'manual'); }; };
   num('#alX', 'dx'); num('#alY', 'dy'); num('#alR', 'rot'); num('#alS', 'sc');
   $('#alScale').onchange = () => {
@@ -942,7 +945,7 @@
   $('#alPick').onclick = pickStart;
   $('#alReset').onclick = () => { if (C.pick) pickEnd(); resetLayers([tgt()]); };
   $('#alResetAll').onclick = () => { if (C.pick) pickEnd(); resetLayers([0, 1]); C.how = 'none'; drawGuides(); };
-  $('#cgOn').onchange = () => { G.on = $('#cgOn').checked; drawGuides(); };
+  $('#cgOn').onchange = () => setGuide($('#cgOn').checked);
   $('#cgMode').onchange = () => { G.mode = $('#cgMode').value; G.g = [null, null]; G.sel = 0; drawGuides(); };
   $('#cgLock').onchange = () => { G.lock = $('#cgLock').checked; drawGuides(); };
   $('#cgA').oninput = () => { const v = $('#cgA').valueAsNumber, g = G.g[G.sel]; if (g && Number.isFinite(v)) { g.a = v; drawGuides(); } };

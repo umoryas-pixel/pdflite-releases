@@ -226,6 +226,7 @@ licUI();setInterval(licUI,6e5);addEventListener('focus',licUI);
 setTimeout(()=>{if(licStatus().state!=='licensed'){if(localStorage.pl_dev)licCheck();if(+localStorage.pl_wait>Date.now()-864e5&&!actTimer)startWait()}},4000);
 addEventListener('focus',()=>{if(+localStorage.pl_wait>Date.now()-864e5&&licStatus().state!=='licensed')licCheck()});
 const NEWS={
+  '1.0.18':['Compare: turning the Guide button off now takes the guide off the drawings. Turned on again, it is where you left it.'],
   '1.0.17':['Shapes: choose the line thickness from samples in the strip or with a right click on the shape; − and + make it thinner or thicker.','A shape just drawn can be resized at once from the squares and circles around it, also in the comparison. Pens and polygons can be resized too.','Undo and Redo are always in view at the top, beside Save.'],
   '1.0.16':['Compare: comments can be drawn on the Original as well as the Revised. Each goes to its own file, and Undo works across both.'],
   '1.0.15':['Comment while comparing: a cloud, text, a comment with an arrow or a highlight, drawn on the Revised. It is added to that file in its tab, with Undo, and saved only when you save.','Compare shows the comments of both files, also those not saved yet, with a button to hide them.','Rulers around the page, if you want them: the ruler button at the bottom turns them on, in mm, cm, inches, points or the scale of the drawing.'],
@@ -257,6 +258,7 @@ const NEWS={
    and a missing or damaged record say nothing. The record (rasm_ack) is its own, apart from the
    trial; the full notes are under Settings, Release notes. */
 const NEWS_AR={
+  '1.0.18':['المقارنة: صار إلغاء زر «المحور» يزيل المحور من المخططين، ويعود إلى موضعه نفسه عند تشغيله من جديد.'],
   '1.0.17':['الأشكال: اختر سماكة الخط من عينات في الشريط أو بالنقر على الشكل بالزر الأيمن، وزرّا − و+ يرققانه أو يزيدانه سماكة.','يمكن تغيير حجم الشكل فور رسمه من المقابض حوله، وكذلك داخل المقارنة، وصار ذلك ممكنًا لخط القلم والمضلعات أيضًا.','زرّا التراجع والإعادة ظاهران دائمًا في الأعلى بجوار «حفظ».'],
   '1.0.16':['المقارنة: صار التعليق ممكنًا على الملف الأصلي كما هو على المعدَّل، ويُضاف كل تعليق إلى ملفه، ويعمل التراجع في الاثنين.'],
   '1.0.15':['التعليق أثناء المقارنة: سحابة أو نص أو تعليق بسهم أو تظليل ترسمه على المعدَّل، فيُضاف إلى الملف في تبويبه مع إمكان التراجع، ولا يُحفظ إلا حين تحفظ.','المقارنة تعرض تعليقات الملفين، حتى التي لم تُحفظ بعد، مع زر لإخفائها.','مسطرتان حول الصفحة لمن أرادهما: يشغّلهما زر المسطرة في الأسفل، بالملّيمتر أو السنتيمتر أو البوصة أو النقطة أو بمقياس الرسم.'],
