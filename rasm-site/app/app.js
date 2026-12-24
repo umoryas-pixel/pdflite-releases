@@ -226,6 +226,7 @@ licUI();setInterval(licUI,6e5);addEventListener('focus',licUI);
 setTimeout(()=>{if(licStatus().state!=='licensed'){if(localStorage.pl_dev)licCheck();if(+localStorage.pl_wait>Date.now()-864e5&&!actTimer)startWait()}},4000);
 addEventListener('focus',()=>{if(+localStorage.pl_wait>Date.now()-864e5&&licStatus().state!=='licensed')licCheck()});
 const NEWS={
+  '1.0.21':['Going back to an open file works even if the file was deleted meanwhile, such as an e-mail attachment.','With many files open, the tab on screen and the buttons beside the tabs stay in view.'],
   '1.0.20':['Each open file can have its own window again: press the button beside the tabs, right-click a tab, or drag the tab out.'],
   '1.0.19':['Compare: drawings are sharp at every zoom. Each sheet is drawn for the pixels of your screen, so thin lines and small text no longer fade or vanish, also in Overlay and Difference.','Difference now also finds changes in light grey lines, and a large drawing appears while it is being drawn.'],
   '1.0.18':['Compare: turning the Guide button off now takes the guide off the drawings. Turned on again, it is where you left it.'],
@@ -260,6 +261,7 @@ const NEWS={
    and a missing or damaged record say nothing. The record (rasm_ack) is its own, apart from the
    trial; the full notes are under Settings, Release notes. */
 const NEWS_AR={
+  '1.0.21':['تعود إلى أي ملف مفتوح حتى إن حُذف من مكانه في هذه الأثناء، كمرفقات البريد.','يبقى تبويب الملف المعروض وزرّا الإضافة والنافذة المستقلة ظاهرة مهما كثرت الملفات.'],
   '1.0.20':['عاد بإمكانك فتح كل ملف في نافذة مستقلة: اضغط الزر المجاور للتبويبات، أو انقر التبويب بالزر الأيمن، أو اسحبه إلى الخارج.'],
   '1.0.19':['المقارنة: صارت المخططات واضحة عند كل درجة تكبير، إذ يُرسم كل مخطط بدقة شاشتك، فلا تبهت الخطوط الرفيعة والنصوص الصغيرة ولا تختفي، وكذلك في التراكب والفرق.','صار وضع الفرق يكشف التغييرات في الخطوط الرمادية الفاتحة أيضًا، ويظهر المخطط الكبير أثناء رسمه.'],
   '1.0.18':['المقارنة: صار إلغاء زر «المحور» يزيل المحور من المخططين، ويعود إلى موضعه نفسه عند تشغيله من جديد.'],
@@ -542,7 +544,7 @@ async function openDoc(f,pwd,opts){
       const kh=encodeURIComponent(key);
       if(sizes){}
       else if(rb){sizes=await inv('pdf_open_bytes',rb,{headers:{key:kh}})}
-      else if(wp){try{sizes=await inv('pdf_open_path',{path:wp,key})}catch(e){
+      else if(wp){try{sizes=await inv('pdf_open_path',opts&&opts.spared&&pwd?{path:wp,password:pwd,key}:{path:wp,key})}catch(e){
         /* R-02: the engine's working copy (page edits) is gone, e.g. cleaned away or evicted with
            its folder. Build the document again from the original file plus the recovery draft
            (page operations and markup are kept there) instead of failing. */
@@ -593,6 +595,7 @@ async function openDoc(f,pwd,opts){
     const fresh=!(opts&&(opts.reuse||opts.rebuilt||opts.reload));
     if(fresh&&draftHasChanges(stored)){V.dirty=true;setTimeout(()=>{if(V.src===f)toast('Unsaved changes from your last session were restored.',9000,{label:'Discard them',fn:()=>discardRecovered(f)})},400)}
     if(T&&f._path&&!f._id)inv('pdf_identity',{path:f._path}).then(id=>{f._id=id}).catch(()=>{});
+    if(sizes&&!activated&&!rb&&!wp)keepSpare(f);
     V.lastOpenErr=null;diag('open.ok',{pages:doc.numPages,via:sizes?(rb?'bytes':wp?'work':'file'):'pdfjs',reuse:!!(opts&&opts.reuse),rebuilt:!!(opts&&opts.rebuilt)});
     updateSave();updateHistoryUi();if(!(opts&&opts.reload))toast('');if(!V.ocr)ocrLoad(f);return true;
   }catch(e){
@@ -602,11 +605,23 @@ async function openDoc(f,pwd,opts){
       toast('');if(pwd)toast('Incorrect password',2500);
       const next=await askPwd();if(next!=null)return openDoc(f,next,opts);return false;
     }
+    /* the file behind an open tab was deleted or moved (an e-mail attachment, a file opened from a
+       ZIP): the tab goes on from the copy kept when it was opened */
+    if(opts&&!opts.spared&&opts.snapshot&&!opts.snapshot.wp&&!opts.rb&&f._spare&&errKind(e)==='missing'){
+      diag('open.spare',{});return openDoc(f,pwd,Object.assign({},opts,{spared:1,wp:f._spare,tk:false}))}
     V.lastOpenErr=e;diag('open.fail',{k:errKind(e),os:osCode(s),role:opts&&opts.wp?'work':f._path?'original':'memory'});
     /* tabs show a dialog with Locate / Retry; other callers get the plain message */
     if(opts&&opts.fromTab)toast('');else toast('Could not open this PDF: '+friendlyErr(e),6000);return false;
   }
 }
+/* A copy of the open file, for when the file itself disappears while its tab is open. */
+function keepSpare(f){
+  if(!T||PHONE||!f._path)return;dropSpare(f);const my=f._spareN;
+  inv('file_spare',{path:f._path}).then(p=>{if(!p)return;if(f._spareN===my&&TABS.some(t=>t.f===f))f._spare=p;else inv('drop_made',{path:p}).catch(()=>{})}).catch(e=>diag('spare.fail',{k:errKind(e)}))}
+function dropSpare(f){f._spareN=(f._spareN||0)+1;const p=f._spare;f._spare=null;if(p&&p!==V.workPath)inv('drop_made',{path:p}).catch(()=>{})}
+const fileGone=async f=>!!(T&&f&&f._path)&&(await inv('file_there',{path:f._path}).catch(()=>true))===false;
+/* saving reads the open file again: when it is gone, the copy stands in for it */
+async function useSpare(){const f=V.src;if(f&&f._spare&&V.native&&!V.workPath&&!V.rotBytes&&(await fileGone(f))&&V.src===f)V.workPath=f._spare}
 let rpT;
 function getRp(f){try{return f&&f._path?JSON.parse(localStorage.getItem('rp:'+f._path)||'null'):null}catch(e){return null}}
 function saveRp(){clearTimeout(rpT);if(!V.doc||!V.src||!V.src._path)return;const f=V.src;rpT=setTimeout(()=>{if(f!==V.src)return;try{const v=JSON.stringify({p:V.cur,m:V.fit?V.fitMode:(V.fitMode||'c'),s:V.scale}),b=LIB&&libOf(V.src._path);
@@ -2140,7 +2155,7 @@ function docTx(run){
   const src=V.src,p=tabQ.then(async()=>{
     if(!V.doc||V.src!==src){if(src)toast('Another document was opened before this one could be saved. Nothing was saved.',6000);diag('save.moved',{});return false}
     txDepth++;V.saving=true;document.body.classList.add('saving');
-    try{return await run(src)}finally{txDepth--;V.saving=false;document.body.classList.remove('saving')}});
+    try{await useSpare();return await run(src)}finally{txDepth--;V.saving=false;document.body.classList.remove('saving')}});
   tabQ=p.catch(()=>false);return p}
 document.addEventListener('keydown',e=>{if(V.saving&&!(e.target&&e.target.closest&&e.target.closest('dialog'))){e.preventDefault();e.stopImmediatePropagation()}},true);
 async function saveTx1(force){
@@ -2402,6 +2417,10 @@ function renderTabs(){
   const el=$('#dtabs'),show=TABS.length>=2,changed=el.hidden===show;el.hidden=!show;
   const html=TABS.map((t,i)=>'<div class="dt'+(t===curTab?' on':'')+'" data-i="'+i+'" title="'+esc(t.f._path||t.name)+'"><span>'+(tabDirty(t)?'• ':'')+esc(t.name)+'</span><button data-x="'+i+'" title="Close (Ctrl+W)">✕</button></div>').join('')+'<button class="plus" id="dtNew" title="Open another PDF (Ctrl+O)">+</button>'+(canSplit()?'<button class="plus" id="dtWin" title="Move this file to its own window (or drag its tab out)" aria-label="Move this file to its own window">'+icon(WIN_IC)+'</button>':'');
   if(el._tabs!==html){el.innerHTML=html;el._tabs=html}
+  /* with many files the row is wider than its place: the tab on screen is brought into view */
+  if(show&&(el._cur!==curTab||changed)){el._cur=curTab;const on=el.querySelector('.dt.on');
+    if(on){const r=el.getBoundingClientRect(),b=on.getBoundingClientRect(),rtl=getComputedStyle(el).direction==='rtl',pad=[...el.querySelectorAll('.plus')].reduce((n,x)=>n+x.offsetWidth,4);
+      const lo=r.left+(rtl?pad:0),hi=r.right-(rtl?0:pad);if(b.left<lo)el.scrollLeft-=lo-b.left;else if(b.right>hi)el.scrollLeft+=b.right-hi}}
   // Opening a new document already reads the new dimensions in fitScale().
   if(changed&&curTab&&V.src===curTab.f)relayout();
 }
@@ -2474,6 +2493,7 @@ async function closeTab(t,o){
   if(standbyPdf&&standbyPdf.f===t.f)disposeStandby();
   if(t===curTab)viewer._key=null;else if(t.snap)releasePictures(t.snap.picture);
   if(T)inv('pdf_forget',{key:t.k}).catch(()=>{});
+  dropSpare(t.f);
   /* the engine's working copy after page edits (unsaved edits are kept in the markup store) */
   const wp=t===curTab?V.workPath:t.snap&&t.snap.wp;
   if(t===curTab){if(!discard)await flushDraft();TABS.splice(i,1);const nx=TABS[i]||TABS[i-1];curTab=null;if(T&&wp)inv('drop_made',{path:wp}).catch(()=>{});if(nx)await openTab(nx.f);else{closeDoc();renderTabs()}}
@@ -2491,7 +2511,7 @@ async function tabToWindow(t){
     if(a==='save'){if(t!==curTab){await openTab(t.f);if(curTab!==t)return false}if(!(await saveInPlace()))return false}
     else discard=true}
   const f=t.f,path=f._path;
-  if(!path){toast('Save this file on the computer first. Then it can have its own window.',6000);return false}
+  if(!path||(await fileGone(f))){toast('Save this file on the computer first. Then it can have its own window.',6000);return false}
   if(!(await closeTab(t,discard?{discard:true}:undefined)))return false;
   try{await inv('new_window',{path});return true}
   catch(e){diag('window.fail',{k:errKind(e)});await openTab(f);toast('The new window could not be opened: '+friendlyErr(e),6000);return false}}
@@ -2509,6 +2529,7 @@ async function tabToWindow(t){
   addEventListener('pointercancel',end);addEventListener('blur',end);
   addEventListener('keydown',e=>{if(e.key==='Escape'&&d){skip=true;end();e.preventDefault();e.stopPropagation()}},true);
   row.addEventListener('click',e=>{if(skip){skip=false;e.stopImmediatePropagation()}},true)}
+$('#dtabs').addEventListener('wheel',e=>{const el=e.currentTarget;if(el.scrollWidth<=el.clientWidth||!e.deltaY||e.ctrlKey)return;e.preventDefault();el.scrollLeft+=e.deltaY*(getComputedStyle(el).direction==='rtl'?-1:1)},{passive:false});
 $('#dtabs').addEventListener('contextmenu',e=>{const el=e.target.closest('.dt');if(!el)return;e.preventDefault();const t=TABS[+el.dataset.i];
   showPop(el,'<div role="menu">'+(canSplit()&&TABS.length>1?'<button data-tab="win" role="menuitem">'+icon(WIN_IC)+'Move to its own window</button>':'')+'<button data-tab="close" role="menuitem">Close</button></div>');$('#pop')._tab=t});
 document.addEventListener('click',e=>{const b=e.target.closest('#pop [data-tab]');if(!b)return;e.stopImmediatePropagation();const t=$('#pop')._tab;hidePop();if(b.dataset.tab==='win')tabToWindow(t);else closeTab(t)},true);
