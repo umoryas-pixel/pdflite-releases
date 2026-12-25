@@ -1,7 +1,8 @@
 {
   "version": "1.0.12",
-  "mode": "done",
-  "build": 10040,
-  "apk": "Rasm-1.0.12-android-10040.apk",
-  "notes": "Rasm for Android 1.0.12, build 10040 (pdflite-desktop claude/project-thread-tet7wm): whiteboard notes. A second icon opens the camera on a whiteboard; the board is captured by itself when steady, straightened, cleaned with its pen colours kept, and saved on the phone with its date. Notes list, titles, corners, undo; the original photo is kept. Includes all 10039 fixes. Signed with the shared test key."
+  "mode": "android-test",
+  "build": 10041,
+  "apk": "Rasm-1.0.12-android-10041.apk",
+  "apk_arm64": "Rasm_arm64-1.0.12-android-10041.apk",
+  "notes": "Rasm for Android 1.0.12, build 10041 (pdflite-desktop claude/project-thread-tet7wm): half the download size (18 MB for 64-bit phones, 32 MB for all), and an update download that drops goes on from where it stopped. Includes the whiteboard notes of 10040. Signed with the shared test key."
 }

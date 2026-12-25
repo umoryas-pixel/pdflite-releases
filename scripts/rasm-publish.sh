@@ -31,12 +31,26 @@ if [ "$MODE" = android-test ]; then
     want=$(grep -E "[ */]$APK\$" publish/SHA256SUMS.txt | head -1 | cut -d' ' -f1)
     [ -n "$want" ] && [ "$(sha256sum "publish/$APK" | cut -d' ' -f1)" = "$want" ] || fail "$APK sha256 differs from SHA256SUMS.txt"
   fi
+  # Optional smaller APK for 64-bit phones. Its name must sort after the full one and is uploaded
+  # after it: builds up to 10040 take the first .apk of the release, which must run on every phone.
+  A64=$(jq -r '.apk_arm64 // ""' "$REQ")
+  if [ -n "$A64" ]; then
+    [ "$A64" = "Rasm_arm64-${V}-android-${B}.apk" ] || fail "apk_arm64 must be Rasm_arm64-${V}-android-${B}.apk"
+    [ -f "publish/$A64" ] || fail "publish/$A64 is missing"
+    (cd publish && grep -E "[ */]$A64\$" SHA256SUMS.txt | sha256sum -c -) || fail "$A64 sha256 differs from SHA256SUMS.txt"
+  fi
   T="android-test-$B"
   if gh release view "$T" --repo "$REPO" >/dev/null 2>&1; then log "GitHub pre-release $T already exists, not created again"
   else
     jq -r '.notes // "Rasm for Android test build."' "$REQ" > /tmp/notes.txt
     gh release create "$T" --repo "$REPO" --prerelease --latest=false --title "Rasm Android $V (test build $B)" --notes-file /tmp/notes.txt "publish/$APK"
     log "GitHub pre-release $T created"
+  fi
+  if [ -n "$A64" ]; then
+    gh release upload "$T" --repo "$REPO" --clobber "publish/$A64"
+    h=$(curl -fsSL --retry 3 "https://github.com/$REPO/releases/download/$T/$A64" | sha256sum | cut -d' ' -f1)
+    [ "$h" = "$(sha256sum "publish/$A64" | cut -d' ' -f1)" ] || fail "downloaded $A64 sha256 differs"
+    log "64-bit download: https://github.com/$REPO/releases/download/$T/$A64"
   fi
   u="https://github.com/$REPO/releases/download/$T/$APK"
   h=$(curl -fsSL --retry 3 "$u" | sha256sum | cut -d' ' -f1)

@@ -34,3 +34,6 @@ Tokens and the signing password are never committed.
 with the APK (and optionally `SHA256SUMS.txt`) in `publish/`. Creates the GitHub **pre-release**
 `android-test-<build>` (never Latest, so Windows updates are untouched), checks the downloaded APK's
 SHA256, then removes the APK from the branch and sets mode `done`.
+
+Optional `"apk_arm64":"Rasm_arm64-1.0.10-android-10037.apk"`: a smaller APK for 64-bit phones, listed in
+`SHA256SUMS.txt`. The app offers it to phones that can run it (from build 10041); all others get `apk`.
