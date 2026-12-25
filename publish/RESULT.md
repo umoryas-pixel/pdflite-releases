@@ -1,6 +1,7 @@
-# Rasm publish result (2026-12-25T18:11:25Z, run 51827141268)
+# Rasm publish result (2026-12-25T18:51:32Z, run 51832040482)
 - version 1.0.12, mode android-test
-- GitHub pre-release android-test-10040 created
-- download: https://github.com/umoryas-pixel/pdflite-releases/releases/download/android-test-10040/Rasm-1.0.12-android-10040.apk
-- apk sha256 42b9c06bb311a76d670f09c94ca1b1a346ca808f16745fde539c48a159040c17
-- PUBLISHED Android test build 10040
+- GitHub pre-release android-test-10041 created
+- 64-bit download: https://github.com/umoryas-pixel/pdflite-releases/releases/download/android-test-10041/Rasm_arm64-1.0.12-android-10041.apk
+- download: https://github.com/umoryas-pixel/pdflite-releases/releases/download/android-test-10041/Rasm-1.0.12-android-10041.apk
+- apk sha256 25b7fb0480773bd525c1ae01e933481e93cc549d36936c87c043da6a994983a4
+- PUBLISHED Android test build 10041
