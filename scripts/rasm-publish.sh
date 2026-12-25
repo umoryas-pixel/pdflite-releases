@@ -19,6 +19,34 @@ EXE="Rasm_${V}_x64-setup.exe"
 log "version $V, mode $MODE"
 [ "$MODE" = done ] && { log "already published earlier, nothing to do"; exit 0; }
 
+# ---- Android test build: {"version","mode":"android-test","build":N,"apk":"Rasm-V-android-N.apk"}
+# A GitHub pre-release android-test-N with the APK. Pre-releases are never "Latest", so Windows
+# updates are untouched; Android test installs find it through their in-app update check.
+if [ "$MODE" = android-test ]; then
+  B=$(jq -r .build "$REQ"); APK=$(jq -r .apk "$REQ")
+  [[ "$B" =~ ^[0-9]+$ ]] || fail "build must be a number"
+  [ "$APK" = "Rasm-${V}-android-${B}.apk" ] || fail "apk must be Rasm-${V}-android-${B}.apk"
+  [ -f "publish/$APK" ] || fail "publish/$APK is missing"
+  if [ -f publish/SHA256SUMS.txt ]; then
+    want=$(grep -E "[ */]$APK\$" publish/SHA256SUMS.txt | head -1 | cut -d' ' -f1)
+    [ -n "$want" ] && [ "$(sha256sum "publish/$APK" | cut -d' ' -f1)" = "$want" ] || fail "$APK sha256 differs from SHA256SUMS.txt"
+  fi
+  T="android-test-$B"
+  if gh release view "$T" --repo "$REPO" >/dev/null 2>&1; then log "GitHub pre-release $T already exists, not created again"
+  else
+    jq -r '.notes // "Rasm for Android test build."' "$REQ" > /tmp/notes.txt
+    gh release create "$T" --repo "$REPO" --prerelease --latest=false --title "Rasm Android $V (test build $B)" --notes-file /tmp/notes.txt "publish/$APK"
+    log "GitHub pre-release $T created"
+  fi
+  u="https://github.com/$REPO/releases/download/$T/$APK"
+  h=$(curl -fsSL --retry 3 "$u" | sha256sum | cut -d' ' -f1)
+  [ "$h" = "$(sha256sum "publish/$APK" | cut -d' ' -f1)" ] || fail "downloaded APK sha256 differs"
+  log "download: $u"
+  log "apk sha256 $h"
+  log "PUBLISHED Android test build $B"
+  exit 0
+fi
+
 # ---- checks on the request files
 if [ "$MODE" = publish ]; then
   for f in "$EXE" "$EXE.sig" latest.json site-latest.json; do [ -f "publish/$f" ] || fail "publish/$f is missing"; done

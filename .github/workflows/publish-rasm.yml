@@ -36,7 +36,13 @@ jobs:
           git config user.name "rasm-publish-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           mode=$(jq -r '.mode // "publish"' publish/request.json)
-          if [ "$OUTCOME" = success ] && [ "$mode" = publish ]; then
+          if [ "$OUTCOME" = success ] && [ "$mode" = android-test ]; then
+            git rm -q --ignore-unmatch publish/*.apk publish/SHA256SUMS.txt
+            jq '.mode="done"' publish/request.json > /tmp/r && mv /tmp/r publish/request.json
+            git add -A publish
+            git commit -q -m "Published Android test build $(jq -r .build publish/request.json)" || true
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          elif [ "$OUTCOME" = success ] && [ "$mode" = publish ]; then
             v=$(jq -r .version publish/request.json)
             # keep git small: installers live on GitHub releases and the site, not in the repo
             git rm -q --ignore-unmatch publish/*.exe publish/*.sig publish/*.zip publish/latest.json publish/site-latest.json publish/SHA256SUMS.txt
