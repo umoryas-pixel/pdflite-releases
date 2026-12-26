@@ -1112,7 +1112,7 @@
   async function tabBytes(t) {
     const n = t.snap;
     if (n?.rb) return n.rb;
-    return srcBytes(n?.wp ? { _path: n.wp } : t.f);
+    return srcBytes(n?.wp ? { _path: n.wp } : t.f._path ? { _path: await exactPath(t.f) } : t.f);
   }
   /* the working copy a tab has now: a new one means its pages changed since the comparison read it */
   const copyOf = t => { const n = t === curTab ? { rb: V.rotBytes, wp: V.workPath } : t.snap || {}; return [n.rb || null, n.wp || null]; };

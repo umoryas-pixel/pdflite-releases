@@ -75,7 +75,7 @@ if (window.RasmDesk) (D=>{
         if(!meta||meta.pwd||meta.sec?.copy===false||meta.sec?.encrypted){skipped++;continue;}
         let doc;
         try{
-          const data=a?await workBytes():meta.rb||await srcBytes(meta.wp?{_path:meta.wp}:tab.f);
+          const data=a?await workBytes():meta.rb||await srcBytes(meta.wp?{_path:meta.wp}:tab.f._path?{_path:await exactPath(tab.f)}:tab.f);
           if(!live())return;
           doc=await pj().getDocument({data:data.slice()}).promise;
           for(let n=1;n<=doc.numPages&&count<500;n++){

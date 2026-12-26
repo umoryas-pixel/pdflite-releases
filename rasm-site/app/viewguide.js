@@ -12,12 +12,19 @@
 /* ---------- V-01: continuous / single page / two pages / two pages with cover ---------- */
 const VIEW_MODES = [['cont', 'Continuous', 'Pages one after another', 'continuous'], ['single', 'Single page', 'One page at a time', 'single-page'], ['two', 'Two pages', 'Side by side', 'two-page'], ['cover', 'Two pages, cover first', 'First page on its own, like a book', 'two-page']];
 try { V.view = PHONE ? 'cont' : (localStorage.getItem('rasm_view') || 'cont'); if (!VIEW_MODES.some(m => m[0] === V.view)) V.view = 'cont'; } catch (_) { V.view = 'cont'; }
+let changingView=false;
 function setView(m) {
   if (!VIEW_MODES.some(x => x[0] === m)) return;
   const keep = V.cur;
   V.view = m; try { localStorage.setItem('rasm_view', m); } catch (_) {}
   if (!V.doc) return;
-  fitScale(); build(); goTo(keep);
+  /* The old scroll position can briefly point into a different row while
+     the layout is rebuilt. Follow only after restoring the chosen page. */
+  changingView=true;
+  try { fitScale(); build(); goTo(keep); upd(); }
+  finally { changingView=false; }
+  const guide=axgLoad();
+  if(guide?.on&&!axgDrag&&axgFollow(guide)){axgSave();axgPaint();}
   diag('view', { m });
 }
 /* LIFE-01: turning to another page in single-page view drops a capture in progress (its page is
@@ -46,15 +53,19 @@ function setView(m) {
   $('#pop').addEventListener('click', e => { const x = e.target.closest('[data-view]'); if (!x) return; hidePop(); setView(x.dataset.view); });
 })();
 /* single page: the wheel turns the page at the top or bottom of a page */
-let wheelTurn = 0, wheelLast = 0, wheelDy = 0;
+let wheelTurn = 0, wheelLast = 0, wheelDy = 0, wheelSign = 0;
 $('#viewer').addEventListener('wheel', e => {
   if (V.view !== 'single' || !V.doc || e.ctrlKey) return;
   const v = e.currentTarget, dy = e.deltaY, now = performance.now(), size = Math.abs(dy);
   /* one push turns one page: the tail of a touchpad push (close events, never growing) does not
      turn another, and neither does anything in the moment right after a turn */
-  const tail = now - wheelLast < 60 && size <= wheelDy && now - wheelTurn < 900;
+  /* A dropped frame can delay the declining tail. Allow a longer gap only
+     while the magnitude strictly decreases in the same direction. */
+  const gap = now - wheelLast, sign = Math.sign(dy);
+  const tail = sign === wheelSign && now - wheelTurn < 900 &&
+    ((gap < 60 && size <= wheelDy) || (gap <= 130 && size < wheelDy));
   const fresh = now - wheelTurn < 220;
-  wheelLast = now; wheelDy = size;
+  wheelLast = now; wheelDy = size; wheelSign = sign;
   if (fresh) { e.preventDefault(); return; }
   if (tail) return;
   if (dy > 0 && v.scrollTop + v.clientHeight >= v.scrollHeight - 2 && V.cur < V.doc.numPages) { e.preventDefault(); goTo(V.cur + 1); wheelTurn = now; }
@@ -211,7 +222,7 @@ function axgPanelSync() {
 /* 1.0.5: the guide goes with the page you are on: on another page of a multi-page file it takes
    the same spot and angle there (sheets of a set share their grid), kept inside the page */
 function axgFollow(g) {
-  if (!g || !V.doc || g.p === V.cur || V.cur > V.doc.numPages) return false;
+  if (changingView || !g || !V.doc || g.p === V.cur || V.cur > V.doc.numPages) return false;
   /* only once its page has left the screen: zooming or scrolling within that page never moves it */
   const d = pages()[g.p - 1]; if (d) { const r = d.getBoundingClientRect(), v = $('#viewer').getBoundingClientRect(); if (r.bottom > v.top && r.top < v.bottom && r.right > v.left && r.left < v.right) return false; }
   const [w, h] = pgSize(V.cur); g.p = V.cur; g.x = Math.min(w, Math.max(0, g.x)); g.y = Math.min(h, Math.max(0, g.y)); return true;
