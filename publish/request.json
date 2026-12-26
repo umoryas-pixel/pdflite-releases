@@ -1,8 +1,8 @@
 {
   "version": "1.0.12",
-  "mode": "done",
-  "build": 10041,
-  "apk": "Rasm-1.0.12-android-10041.apk",
-  "apk_arm64": "Rasm_arm64-1.0.12-android-10041.apk",
-  "notes": "Rasm for Android 1.0.12, build 10041 (pdflite-desktop claude/project-thread-tet7wm): half the download size (18 MB for 64-bit phones, 32 MB for all), and an update download that drops goes on from where it stopped. Includes the whiteboard notes of 10040. Signed with the shared test key."
+  "mode": "android-test",
+  "build": 10042,
+  "apk": "Rasm-1.0.12-android-10042.apk",
+  "apk_arm64": "Rasm_arm64-1.0.12-android-10042.apk",
+  "notes": "Rasm for Android 1.0.12, build 10042 (pdflite-desktop claude/project-thread-tet7wm): whiteboard notes capture by themselves quickly even with a trembling hand or light on the board; the notes list opens from Rasm's header; after a capture and when the camera closes you are in your notes. Signed with the shared test key."
 }
