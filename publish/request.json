@@ -1,6 +1,6 @@
 {
   "version": "1.0.12",
-  "mode": "android-test",
+  "mode": "done",
   "build": 10042,
   "apk": "Rasm-1.0.12-android-10042.apk",
   "apk_arm64": "Rasm_arm64-1.0.12-android-10042.apk",
