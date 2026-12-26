@@ -210,7 +210,7 @@
         const name = V.src.name.replace(/\.pdf$/i, '') + '-copy.pdf';
         if (T && V.src._path) {
           const p = await inv('pick_save', { name, label: 'PDF', ext: 'pdf' }); if (!p) return false;
-          await inv('copy_out', { from: V.src._path, to: p }); lastSaved = { path: p, name: base(p), bytes: null };
+          await inv('copy_out', { from: await exactPath(V.src), to: p }); lastSaved = { path: p, name: base(p), bytes: null };
         } else await save(await srcBytes(V.src), name);
         toast(ar() ? 'حُفظت نسخة مطابقة، والتوقيع فيها صالح.' : 'Saved an exact copy. Its signature is still valid.', 4000);
         return true;

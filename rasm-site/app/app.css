@@ -62,6 +62,8 @@ body.has #empty{display:none}
 #empty h2{margin:0 0 6px;font-size:22px}#empty p{color:var(--mut);margin:6px 0 18px}
 #empty .hint{font-size:12px;margin:12px 0}
 #rec{text-align:left;margin-top:14px}#rec button{display:block;width:100%;text-align:left;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Passive status notices must not intercept a click intended for the page. */
+#toast:not(:has(button)){pointer-events:none}
 #toast button{margin-left:10px;background:#fff;color:#111;border:0;border-radius:6px;padding:3px 10px;font:inherit;font-weight:600;cursor:pointer}
 #bLic{font-size:12px;padding:3px 10px;border-radius:99px;background:var(--card);color:var(--mut)}#bLic.warn{background:#fef3c7;color:#92400e}
 #dHelp table{border-collapse:collapse;width:100%;font-size:13px}#dHelp td{padding:4px 8px;border-bottom:1px solid var(--line)}#dHelp td:first-child{white-space:nowrap}
@@ -98,8 +100,10 @@ dialog input[type=text],dialog select{width:100%;margin-bottom:8px;padding:8px 1
 #mk button{padding:5px 9px;white-space:nowrap;color:var(--mut)}#mk button.on{background:var(--card);color:var(--fg)}
 #mk .sep{width:1px;height:20px;background:var(--line);margin:0 4px;flex:none}
 #mk .swg{display:flex;align-items:center}#mk .sw{width:18px;height:18px;border-radius:50%;padding:0;border:2px solid transparent;margin:0 2px;flex:none}#mk .sw.on{border-color:var(--fg)}
-#pop{position:fixed;z-index:30;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 18px #0003;padding:6px;min-width:180px}
+#pop{position:fixed;z-index:30;width:max-content;max-width:calc(100vw - 12px);max-height:calc(100vh - 12px);overflow:auto;overscroll-behavior:contain;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 18px #0003;padding:6px;min-width:180px}
 #pop button{display:block;width:100%;text-align:left}
+#pop:has(.stamp){width:min(340px,calc(100vw - 12px))}
+html[dir=rtl] #pop:has(.stamp) button:not(.stamp){text-align:start}
 #pop .stamp{font-weight:700;font-size:12px;border:2px solid;border-radius:6px;margin:3px 0;text-align:center}
 #pop input[type=text]{width:100%;margin:6px 0}
 .an{position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none}
@@ -803,6 +807,17 @@ body.saving::after{content:'';position:fixed;inset:0;z-index:2147483000;cursor:p
 header .hlab{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border:1px solid var(--line);border-radius:9px;font-weight:500;color:var(--fg);background:var(--bg)}
 header .hlab .ic{margin:0}header .hlab:hover{background:var(--card)}
 @media (max-width:900px){header .hlab .hl{display:none}header .hlab{padding:0 9px}}
+/* Allow an 80px tab and both sticky 34px buttons to coexist at desktop minimum width. */
+html:not(.touch) #dtabs{min-width:156px}
+@media(max-width:1030px){
+  html:not(.touch) header:has(#dtabs:not([hidden])) .hlab .hl{display:none}
+  html:not(.touch) header:has(#dtabs:not([hidden])) .hlab{padding:0 7px}
+}
+@media(max-width:820px){
+  html:not(.touch) header:has(#dtabs:not([hidden])){gap:2px;padding-inline:5px}
+  html:not(.touch) header:has(#dtabs:not([hidden])) .vsep{display:none}
+  html:not(.touch) header:has(#dtabs:not([hidden])) .hlab{padding:0 4px}
+}
 .wsHidden{display:none!important}
 #mk .mkg{display:none;flex:none;color:var(--mut);font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;user-select:none}
 #main:not([data-dock=float]) #mk .mkg{display:inline-flex;align-items:center;align-self:stretch;border-inline-start:1px solid var(--line);margin-inline-start:6px;padding-inline-start:8px;font-size:0}

@@ -226,6 +226,7 @@ licUI();setInterval(licUI,6e5);addEventListener('focus',licUI);
 setTimeout(()=>{if(licStatus().state!=='licensed'){if(localStorage.pl_dev)licCheck();if(+localStorage.pl_wait>Date.now()-864e5&&!actTimer)startWait()}},4000);
 addEventListener('focus',()=>{if(+localStorage.pl_wait>Date.now()-864e5&&licStatus().state!=='licensed')licCheck()});
 const NEWS={
+  '1.0.22':['Safer saving: if the open file is replaced on disk, your marks and page changes always go with the version you see.','Menus fit small windows, and ready-made stamps print in the language shown in the menu.'],
   '1.0.21':['Going back to an open file works even if the file was deleted meanwhile, such as an e-mail attachment.','With many files open, the tab on screen and the buttons beside the tabs stay in view.'],
   '1.0.20':['Each open file can have its own window again: press the button beside the tabs, right-click a tab, or drag the tab out.'],
   '1.0.19':['Compare: drawings are sharp at every zoom. Each sheet is drawn for the pixels of your screen, so thin lines and small text no longer fade or vanish, also in Overlay and Difference.','Difference now also finds changes in light grey lines, and a large drawing appears while it is being drawn.'],
@@ -261,6 +262,7 @@ const NEWS={
    and a missing or damaged record say nothing. The record (rasm_ack) is its own, apart from the
    trial; the full notes are under Settings, Release notes. */
 const NEWS_AR={
+  '1.0.22':['حفظ أكثر أمانًا: إذا استُبدل الملف المفتوح على القرص، تبقى تعليقاتك وتغييرات الصفحات مع النسخة التي تراها.','لا تخرج القوائم عن النوافذ الصغيرة، وتُطبع الأختام الجاهزة باللغة الظاهرة في القائمة.'],
   '1.0.21':['تعود إلى أي ملف مفتوح حتى إن حُذف من مكانه في هذه الأثناء، كمرفقات البريد.','يبقى تبويب الملف المعروض وزرّا الإضافة والنافذة المستقلة ظاهرة مهما كثرت الملفات.'],
   '1.0.20':['عاد بإمكانك فتح كل ملف في نافذة مستقلة: اضغط الزر المجاور للتبويبات، أو انقر التبويب بالزر الأيمن، أو اسحبه إلى الخارج.'],
   '1.0.19':['المقارنة: صارت المخططات واضحة عند كل درجة تكبير، إذ يُرسم كل مخطط بدقة شاشتك، فلا تبهت الخطوط الرفيعة والنصوص الصغيرة ولا تختفي، وكذلك في التراكب والفرق.','صار وضع الفرق يكشف التغييرات في الخطوط الرمادية الفاتحة أيضًا، ويظهر المخطط الكبير أثناء رسمه.'],
@@ -525,12 +527,12 @@ async function openDoc(f,pwd,opts){
         if(valid&&expected&&prep[0]!==expected)throw Error('CHANGED_OUTSIDE');
         if(valid)f._id=prep[0];
         stored=await mkRead(f,valid?prep:null);
-        if(!f._path&&!input)input=await srcBytes(f);
+        if(!f._path&&!input)input=await srcBytes(f,true);
         /* markup saved by Rasm comes back as editable marks, and leaves what the engine draws */
         try{imp=await importMarks(f,input,valid?prep[1]:undefined)}catch(e){if(String(e).includes('CHANGED_OUTSIDE'))throw e;imp=null}
         /* (the app takes them out with the engine, into a copy of the file the page never reads) */
         if(imp){if(imp.bytes)rb=imp.bytes;else tw=wp=imp.path}
-        const cur=async()=>rb||input||(wp?new Uint8Array(await inv('read_file',{path:wp})):await srcBytes(f));
+        const cur=async()=>rb||input||(wp?new Uint8Array(await inv('read_file',{path:wp})):await srcBytes(f,true));
         if(Object.keys(rm).length){try{rb=await applyRot(await cur(),rm)}catch(e){}}
         /* page moves, deletions and insertions not saved yet; big files: the engine builds them
            again from the file on disk */
@@ -544,7 +546,7 @@ async function openDoc(f,pwd,opts){
       const kh=encodeURIComponent(key);
       if(sizes){}
       else if(rb){sizes=await inv('pdf_open_bytes',rb,{headers:{key:kh}})}
-      else if(wp){try{sizes=await inv('pdf_open_path',opts&&opts.spared&&pwd?{path:wp,password:pwd,key}:{path:wp,key})}catch(e){
+      else if(wp){try{sizes=await inv('pdf_open_path',pwd?{path:wp,password:pwd,key}:{path:wp,key})}catch(e){
         /* R-02: the engine's working copy (page edits) is gone, e.g. cleaned away or evicted with
            its folder. Build the document again from the original file plus the recovery draft
            (page operations and markup are kept there) instead of failing. */
@@ -557,7 +559,7 @@ async function openDoc(f,pwd,opts){
       doc=standbyPdf.doc;b=standbyPdf.base;standbyPdf=null;
     }else{
       // PDF.js transfers this buffer to its worker. Keep working copies and drafts independent.
-      const data=rb?rb.slice():input||await srcBytes(f);
+      const data=rb?rb.slice():input||await srcBytes(f,true);
       doc=await loadViewerPdf(data,pwd);
       try{const vp=(await doc.getPage(1)).getViewport({scale:1});b={width:vp.width,height:vp.height}}
       catch(e){disposePdf(doc);throw e}
@@ -606,9 +608,10 @@ async function openDoc(f,pwd,opts){
       const next=await askPwd();if(next!=null)return openDoc(f,next,opts);return false;
     }
     /* the file behind an open tab was deleted or moved (an e-mail attachment, a file opened from a
-       ZIP): the tab goes on from the copy kept when it was opened */
-    if(opts&&!opts.spared&&opts.snapshot&&!opts.snapshot.wp&&!opts.rb&&f._spare&&errKind(e)==='missing'){
-      diag('open.spare',{});return openDoc(f,pwd,Object.assign({},opts,{spared:1,wp:f._spare,tk:false}))}
+       ZIP) or replaced by another version: the tab goes on from the copy kept when it was opened */
+    if(opts&&!opts.spared&&opts.snapshot&&!opts.snapshot.wp&&!opts.rb&&/^(missing|changed)$/.test(errKind(e))&&await spareOf(f)){
+      diag('open.spare',{k:errKind(e)});if(errKind(e)==='changed')setTimeout(()=>{if(V.src===f)toast('This file was changed outside Rasm. This tab still shows the version you opened.',9000)},400);
+      return openDoc(f,pwd,Object.assign({},opts,{spared:1,wp:f._spare,tk:false}))}
     V.lastOpenErr=e;diag('open.fail',{k:errKind(e),os:osCode(s),role:opts&&opts.wp?'work':f._path?'original':'memory'});
     /* tabs show a dialog with Locate / Retry; other callers get the plain message */
     if(opts&&opts.fromTab)toast('');else toast('Could not open this PDF: '+friendlyErr(e),6000);return false;
@@ -617,11 +620,21 @@ async function openDoc(f,pwd,opts){
 /* A copy of the open file, for when the file itself disappears while its tab is open. */
 function keepSpare(f){
   if(!T||PHONE||!f._path)return;dropSpare(f);const my=f._spareN;
-  inv('file_spare',{path:f._path}).then(p=>{if(!p)return;if(f._spareN===my&&TABS.some(t=>t.f===f))f._spare=p;else inv('drop_made',{path:p}).catch(()=>{})}).catch(e=>diag('spare.fail',{k:errKind(e)}))}
+  f._spareP=inv('file_spare',{path:f._path}).then(p=>{if(!p)return;if(f._spareN===my&&TABS.some(t=>t.f===f))f._spare=p;else inv('drop_made',{path:p}).catch(()=>{})}).catch(e=>diag('spare.fail',{k:errKind(e)}))}
 function dropSpare(f){f._spareN=(f._spareN||0)+1;const p=f._spare;f._spare=null;if(p&&p!==V.workPath)inv('drop_made',{path:p}).catch(()=>{})}
 const fileGone=async f=>!!(T&&f&&f._path)&&(await inv('file_there',{path:f._path}).catch(()=>true))===false;
-/* saving reads the open file again: when it is gone, the copy stands in for it */
-async function useSpare(){const f=V.src;if(f&&f._spare&&V.native&&!V.workPath&&!V.rotBytes&&(await fileGone(f))&&V.src===f)V.workPath=f._spare}
+const fileMoved=async f=>(await fileGone(f))||!!(T&&f&&f._path)&&(await inv('file_changed',{path:f._path}).catch(()=>null))===true;
+/* the copy, once it is certain that it is the version that was opened */
+async function spareOf(f){await f._spareP;const p=f._spare;return p&&(!f._id||(await inv('pdf_identity',{path:p}).catch(()=>null))===f._id)?p:null}
+/* a file on disk that holds exactly the version a tab opened */
+async function exactPath(f){if(PHONE||!(await fileMoved(f)))return f._path;const p=await spareOf(f);if(p)return p;throw Error('CHANGED_OUTSIDE')}
+/* saving, page changes and the tools read the open file again. When it is gone or was replaced on
+   disk, the copy stands in for it; without one, the engine writes out the document it holds */
+async function useSpare(){
+  const f=V.src,free=()=>V.src===f&&!V.workPath&&!V.rotBytes;
+  if(!T||PHONE||!f||!f._path||!V.native||!free()||!(await fileMoved(f)))return;
+  const p=await spareOf(f)||await inv('doc_copy',{key:tkey(f)}).catch(()=>null);
+  if(typeof p==='string'&&p&&free()){V.workPath=p;diag('work.spare',{own:p===f._spare})}}
 let rpT;
 function getRp(f){try{return f&&f._path?JSON.parse(localStorage.getItem('rp:'+f._path)||'null'):null}catch(e){return null}}
 function saveRp(){clearTimeout(rpT);if(!V.doc||!V.src||!V.src._path)return;const f=V.src;rpT=setTimeout(()=>{if(f!==V.src)return;try{const v=JSON.stringify({p:V.cur,m:V.fit?V.fitMode:(V.fitMode||'c'),s:V.scale}),b=LIB&&libOf(V.src._path);
@@ -807,11 +820,20 @@ function upd(){
   if(V.view==='single'){if(!v.querySelector('.pg.cur'))showSingle(V.cur);if(document.activeElement!==$('#pg'))$('#pg').value=V.cur;return}
   let lo=GZ?GZ.a:0,hi=(GZ?GZ.b:c.length)-1;const y=v.scrollTop+v.clientHeight/3;
   while(lo<hi){const m=(lo+hi+1)>>1;if(c[m].offsetTop<=y)lo=m;else hi=m-1}
+  /* A spread has two pages with the same offsetTop. Keep the selected
+     member of the pair, and choose the first when entering a new row. */
+  if(viewCols()===2&&c[lo]){
+    if(c[V.cur-1]?.offsetTop===c[lo].offsetTop)lo=V.cur-1;
+    else if(lo>0&&c[lo-1].offsetTop===c[lo].offsetTop)lo--;
+  }
   const n=lo+1;if(n!==V.cur){V.cur=n;mark();saveRp()}
   if(document.activeElement!==$('#pg'))$('#pg').value=n;
 }
 function mark(){const o=document.querySelector('.th.on');if(o)o.classList.remove('on');const t=document.querySelector('.th[data-n="'+V.cur+'"]');if(t){t.classList.add('on');if(!$('#side').hidden&&!$('#thumbs').hidden){const r=t.getBoundingClientRect(),p=$('#thumbs').getBoundingClientRect();if(r.top<p.top||r.bottom>p.bottom)t.scrollIntoView({block:'center'})}}}
-function goTo(n){if(!V.doc)return;if(GZ)zoomCommit();glideStop();window.RasmDesk?.remember?.(n);n=Math.min(V.doc.numPages,Math.max(1,n|0));if(V.view==='single'){showSingle(n);return}$('#viewer').scrollTop=pages()[n-1].offsetTop-8}
+function goTo(n){if(!V.doc)return;if(GZ)zoomCommit();glideStop();window.RasmDesk?.remember?.(n);n=Math.min(V.doc.numPages,Math.max(1,n|0));if(V.view==='single'){showSingle(n);return}$('#viewer').scrollTop=pages()[n-1].offsetTop-8;
+  /* Explicit navigation can switch within one row without a scroll event. */
+  if(viewCols()===2&&V.cur!==n){V.cur=n;mark();saveRp();if(document.activeElement!==$('#pg'))$('#pg').value=n}
+}
 function zoom(f){if(!V.doc)return;if(GZ)zoomCommit();const v=$('#viewer'),r=v.scrollTop/v.scrollHeight;if(f)V.fit=false,V.fitMode=null,V.scale=Math.min(6,Math.max(.2,V.scale*f));else V.fit=true,V.fitMode='w';fitScale();build();v.scrollTop=r*v.scrollHeight}
 function setFit(m){if(!V.doc)return;if(GZ)zoomCommit();const v=$('#viewer'),r=v.scrollTop/v.scrollHeight;V.fitMode=m;
   if(m==='w'||m==='p')V.fit=true;else{V.fit=false;V.scale=m==='a4'?793.7/V.base.width:1}
@@ -1749,12 +1771,12 @@ async function formInit(f,rb){
 async function importMarks(f,input,marked){
   let bytes=null,has;
   if(T&&f._path)has=marked===undefined?await inv('pdf_has_rasm',{path:f._path}):marked;
-  else{bytes=input||await srcBytes(f);has=RasmAnnots.hasMarker(bytes)||RasmAnnots.hasMarker(bytes,'/RasmCal')}
+  else{bytes=input||await srcBytes(f,true);has=RasmAnnots.hasMarker(bytes)||RasmAnnots.hasMarker(bytes,'/RasmCal')}
   if(!has)return null;
   if(T&&f._path&&!V.noNative){
     let r;try{r=await inv('marks_take',{path:f._path})}catch(e){if(String(e).includes('CHANGED_OUTSIDE'))throw e;r=undefined}
     if(r===null)return null;if(r)return{path:r.path,anns:r.anns,cal:r.cal}}
-  const pdf=await PDFDocument.load(bytes||await srcBytes(f),{ignoreEncryption:true,updateMetadata:false});
+  const pdf=await PDFDocument.load(bytes||await srcBytes(f,true),{ignoreEncryption:true,updateMetadata:false});
   if(pdf.isEncrypted)return null;
   /* BUG-04: a file saved with only a scale gives the scale back; like the marks it is taken out
      of the working copy (saving writes the scale the document has then) */
@@ -1838,8 +1860,32 @@ $('#bSz').onclick=e=>{const b=e.currentTarget;if(!$('#pop').hidden){hidePop();re
   const n=curSzNum();showPop(b,'<div class="szp"><button data-sz="-1">\u2212</button><input id="szIn" type="number" min="'+szMin+'" max="'+szMax+'" value="'+n+'"><button data-sz="1">+</button></div><div class="szp">'+[8,10,12,14,18,24,36].map(v=>'<button data-sz="='+v+'">'+v+'</button>').join('')+'</div><div class="note">'+(styled()?'Changes the selected mark':'Size of new marks')+'</div>')};
 
 /* popups */
-function showPop(btn,html){const p=$('#pop'),r=btn.getBoundingClientRect();p.innerHTML=html;p.hidden=false;if(btn.closest('#mk.v')){p.style.bottom='auto';p.style.left=Math.max(6,r.left>innerWidth/2?r.left-p.offsetWidth-8:r.right+8)+'px';p.style.top=Math.max(6,Math.min(r.top,innerHeight-p.offsetHeight-6))+'px';return}p.style.left=Math.max(6,Math.min(r.left,innerWidth-p.offsetWidth-6))+'px';if(r.top<p.offsetHeight+16){p.style.bottom='auto';p.style.top=(r.bottom+8)+'px'}else{p.style.top='auto';p.style.bottom=(innerHeight-r.top+8)+'px'}}
-function hidePop(){$('#pop').hidden=true}
+/* A menu may grow after opening (translation, saved stamps, Settings).
+   Prefer a clear side of the anchor. Keep the whole scroll area reachable. */
+let popAnchor=null;
+function placePop(){
+  const p=$('#pop'),btn=popAnchor;
+  if(p.hidden||!btn)return;
+  if(!btn.isConnected)return hidePop();
+  const r=btn.getBoundingClientRect(),w=p.offsetWidth,h=p.offsetHeight,edge=6,gap=8;
+  const clamp=(x,n)=>Math.max(edge,Math.min(x,n-edge));
+  let x=btn.id==='bSet'?r.right-w:r.left,y;
+  if(btn.closest('#mk.v')){
+    x=r.left>innerWidth/2?r.left-w-gap:r.right+gap;y=r.top;
+  }else{
+    const above=r.top-gap-edge,below=innerHeight-r.bottom-gap-edge;
+    y=above>=h||(below<h&&above>below)?r.top-gap-h:r.bottom+gap;
+  }
+  p.style.left=clamp(x,innerWidth-w)+'px';p.style.top=clamp(y,innerHeight-h)+'px';
+}
+function showPop(btn,html){
+  const p=$('#pop');popAnchor=btn;
+  p.innerHTML=html;p.hidden=false;p.scrollTop=p.scrollLeft=0;
+  placePop();
+}
+function hidePop(){$('#pop').hidden=true;popAnchor=null}
+addEventListener('resize',placePop);
+if(window.ResizeObserver)new ResizeObserver(placePop).observe($('#pop'));
 (function(){const mk=$('#mk'),gr=$('#mkGrip'),main=$('#main');let d=null;
   /* the strip that names the tool in use lies along the top of the page area: a floating toolbar
      never goes under it (it could not be seen or dragged back) */
@@ -1894,7 +1940,12 @@ $('#pop').onclick=e=>{const b=e.target.closest('button');if(!b)return;
   else if(b.dataset.si!=null){const u=stampImgs()[+b.dataset.si];if(u)useStampImg(u)}
   else if(b.dataset.sd!=null){const a=stampImgs();a.splice(+b.dataset.sd,1);try{localStorage.stampimgs=JSON.stringify(a)}catch(x){}$('#pop').innerHTML=stampHtml()}
   else if(b.dataset.up!=null){hidePop();$('#stFile').click()}
-  else if(b.dataset.s){let t,c;if(b.dataset.s==='c'){t=($('#stxt').value||'').trim();c=V.color;if(!t)return}else{[t,c]=STAMPS[+b.dataset.s]}{const sw=$('#swho');if(sw)try{localStorage.who=sw.value.trim()}catch(x){}}hidePop();startPending(mkStamp(t,c))}};
+  else if(b.dataset.s){let t,c;if(b.dataset.s==='c'){t=($('#stxt').value||'').trim();c=V.color;if(!t)return}else{
+    [t,c]=STAMPS[+b.dataset.s];
+    /* Use the same wording on the canvas and the selected built-in stamp.
+       Custom text and previously placed images are left as entered. */
+    if(LANG==='ar')t=trStr(t)||t;
+  }{const sw=$('#swho');if(sw)try{localStorage.who=sw.value.trim()}catch(x){}}hidePop();startPending(mkStamp(t,c))}};
 const STAMPS=[['APPROVED','#16a34a'],['APPROVED AS NOTED','#16a34a'],['REVISE & RESUBMIT','#d97706'],['REJECTED','#dc2626'],['FOR INFORMATION','#2563eb'],['REVIEWED','#16a34a'],['FOR CONSTRUCTION','#16a34a']];
 function mkStamp(text,color){
   const who=(lsWho()).trim(),date=new Date().toLocaleDateString('en-GB')+(who?' · '+who:''),fs=48,c=document.createElement('canvas'),x=c.getContext('2d');
@@ -2097,12 +2148,26 @@ async function marksStub(){
     const w=b[3]-b[1],h=b[4]-b[2],pg=pdf.addPage([w,h]);pg.setMediaBox(b[1],b[2],w,h);if(b[0])pg.setRotation(degrees(b[0]))}
   await RasmAnnots.write(pdf,V.ann,annOpt());
   return new Uint8Array(await pdf.save({useObjectStreams:false}))}
-async function marksSave(to,inplace,force){
+/* Conflict copies must use the revision behind the open tab.
+   null means independent working bytes/path, false means stop without writing.
+   html-only / older bridges may not expose an identity on ordinary exports. */
+async function revisionBase(src,conflict){
+  if(V.rotBytes||V.workPath||!T||!src._path||V.noNative)return null;
+  const id=src._id;
+  if(!id&&!conflict||PHONE)return null;
+  if(!conflict&&(await inv('file_changed',{path:src._path}).catch(()=>null))===false)return null; /* no need to read it whole */
+  if(id)for(const path of [src._spare,src._path]){
+    if(path&&await inv('pdf_identity',{path}).catch(()=>null)===id)return path;
+  }
+  toast(LANG==='ar'?'تغيّر الملف أو تعذّر التحقق من النسخة المفتوحة. لم يُحفظ شيء. أبقِ التبويب مفتوحًا واستعد النسخة الأصلية ثم أعد المحاولة.':'The open version could not be verified. Nothing was saved. Keep this tab open, restore the original version and try again.',0);
+  return false;
+}
+async function marksSave(to,inplace,force,source){
   const enc=encodeURIComponent;
-  await T.core.invoke('marks_save',await rawBody(await marksStub()),{headers:{base:enc(V.workPath||V.src._path),to:enc(to),inplace:inplace?'1':'0',clean:V.taken?'1':'0',force:force?'1':'0'}})}
-async function bakedBytes(){
+  await T.core.invoke('marks_save',await rawBody(await marksStub()),{headers:{base:enc(source||V.workPath||V.src._path),to:enc(to),inplace:inplace?'1':'0',clean:V.taken?'1':'0',force:force?'1':'0'}})}
+async function bakedBytes(source){
   if(V.ann.some(a=>a.type==='redact'))throw Error('apply or remove the redaction boxes first (Redact tool)');
-  const src=V.src,bytes=await workBytes();
+  const src=V.src,bytes=source?new Uint8Array(await inv('read_file',{path:source,cur:true})):await workBytes();
   const forms=typeof formDirty==='function'&&formDirty();
   if(!V.ann.length&&mkEmpty()&&!forms)return bytes;
   const pdf=await PDFDocument.load(bytes,{ignoreEncryption:true});
@@ -2117,6 +2182,7 @@ async function bakedBytes(){
 function saveMarked(){return docTx(()=>saveMarked1())}
 async function saveMarked1(o){
   if(!V.doc||roSave())return false;
+  if(o?.conflict)await useSpare();
   const src=V.src,rev0=V.rev,wp0=V.workPath,sole=!!(o&&o.sole)||!canSaveInPlace();
   const marked=!!(V.ann.length||V.rotBytes||V.workPath),nm=src.name.replace(/\.pdf$/i,'');
   const same=()=>{if(V.src!==src||V.workPath!==wp0)throw Error('The document changed while saving.')};
@@ -2128,9 +2194,13 @@ async function saveMarked1(o){
       await inv('copy_out',{from:wp0,to:p});lastSaved={path:p,name:base(p),bytes:null};
     }else if(marksNative()){
       const p=await inv('pick_save',{name,label:'PDF',ext:'pdf'});if(!p)throw Error('Save cancelled');same();
-      try{await marksSave(p,false)}catch(e){same();await T.core.invoke('write_file',await rawBody(await bakedBytes()),{headers:{path:encodeURIComponent(p)}})}
+      const from=await revisionBase(src,!!o?.conflict);same();if(from===false)return false;
+      try{await marksSave(p,false,false,from)}catch(e){same();await T.core.invoke('write_file',await rawBody(await bakedBytes(from)),{headers:{path:encodeURIComponent(p)}})}
       lastSaved={path:p,name:base(p),bytes:null};
-    }else await save(await bakedBytes(),name);
+    }else{
+      const from=await revisionBase(src,!!o?.conflict);same();if(from===false)return false;
+      await save(await bakedBytes(from),name);
+    }
     const clean=sole&&V.src===src&&V.rev===rev0;if(clean)V.dirty=false;
     updateSave();diag('saveas.ok',{sole});
     toast(sole?(marked?'Saved with your markup':'Saved'):'Saved a copy. '+src.name+' still has its unsaved changes.',9000,{label:'Open copy',fn:()=>openSaved(lastSaved)});return true;
@@ -2161,6 +2231,7 @@ document.addEventListener('keydown',e=>{if(V.saving&&!(e.target&&e.target.closes
 async function saveTx1(force){
   if(!V.doc||roSave())return false;
   if(!canSaveInPlace())return saveMarked1({sole:true});
+  if(force)await useSpare();
   const src=V.src,path=src._path,tab=curTab,rev0=V.rev;
   /* the last save reached the disk but the file could not be shown again: show it first, so the
      markup now inside the file is never added a second time */
@@ -2175,16 +2246,17 @@ async function saveTx1(force){
      unsaved changes and the recovery draft stay exactly as they were. */
   try{
     const only=pagesOnly(),nat=!only&&marksNative();
-    const out=only||nat?null:await bakedBytes(),inPlace=async b=>T.core.invoke('save_in_place',await rawBody(b),{headers:{path:encodeURIComponent(path),force:force?'1':'0'}});
+    const from=force?await revisionBase(src,true):null;if(from===false)return false;
+    const out=only||nat?null:await bakedBytes(from),inPlace=async b=>T.core.invoke('save_in_place',await rawBody(b),{headers:{path:encodeURIComponent(path),force:force?'1':'0'}});
     /* the draft for the old content must be on disk (or gone) before the file changes, so a
        late draft write can never bring the saved changes back as "unsaved" (IA-02) */
     clearTimeout(pst);pst=0;await mkIdle(mkKey(src));
     if(only)await inv('save_file_in_place',{from:wp,path,force:!!force});
-    else if(nat){try{await marksSave(path,true,force)}catch(e){if(/CHANGED_OUTSIDE|another program|read-only|denied/i.test(String(e&&e.message||e)))throw e;await inPlace(await bakedBytes())}}
+    else if(nat){try{await marksSave(path,true,force,from)}catch(e){if(/CHANGED_OUTSIDE|another program|read-only|denied/i.test(String(e&&e.message||e)))throw e;await inPlace(await bakedBytes(from))}}
     else await inPlace(out);
   }catch(e){
     persist(); /* the draft keeps the changes */
-    if(errKind(e)==='changed'){toast('');const a=await askChanged(src.name);if(a==='overwrite')return saveTx1(true);if(a==='saveas')return saveMarked1();return false}
+    if(errKind(e)==='changed'){toast('');const a=await askChanged(src.name);if(a==='overwrite')return saveTx1(true);if(a==='saveas')return saveMarked1({conflict:true});return false}
     diag('save.fail',{k:errKind(e),os:osCode(String(e&&e.message||e))});
     toast('Could not save: '+friendlyErr(e)+' Your file was not changed.',0,{label:'Save as…',fn:saveMarked});return false}
   /* step 2: the file on disk now holds everything. Show it again from disk; a failure here is
@@ -2412,15 +2484,22 @@ function restoreSnap(f,n){
 }
 const WIN_IC='<path d="M14 4h6v6"/><path d="m20 4-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>';
 const tabDirty=t=>t===curTab?!!V.dirty:!!(t.snap&&t.snap.dirty);
+/* Re-evaluate when header space changes, without overriding manual scrolling. */
+function showActiveTab(){
+  const el=$('#dtabs');if(el.hidden)return;
+  const on=el.querySelector('.dt.on');
+    if(on){const r=el.getBoundingClientRect(),b=on.getBoundingClientRect(),rtl=getComputedStyle(el).direction==='rtl',pad=[...el.querySelectorAll('.plus')].reduce((n,x)=>n+x.offsetWidth,4);
+      const lo=r.left+(rtl?pad:0),hi=r.right-(rtl?0:pad);if(b.left<lo)el.scrollLeft-=lo-b.left;else if(b.right>hi)el.scrollLeft+=b.right-hi}
+}
+if(window.ResizeObserver)new ResizeObserver(showActiveTab).observe($('#dtabs'));
+else addEventListener('resize',showActiveTab);
 function renderTabs(){
   window.RasmDesk?.sync();
   const el=$('#dtabs'),show=TABS.length>=2,changed=el.hidden===show;el.hidden=!show;
   const html=TABS.map((t,i)=>'<div class="dt'+(t===curTab?' on':'')+'" data-i="'+i+'" title="'+esc(t.f._path||t.name)+'"><span>'+(tabDirty(t)?'• ':'')+esc(t.name)+'</span><button data-x="'+i+'" title="Close (Ctrl+W)">✕</button></div>').join('')+'<button class="plus" id="dtNew" title="Open another PDF (Ctrl+O)">+</button>'+(canSplit()?'<button class="plus" id="dtWin" title="Move this file to its own window (or drag its tab out)" aria-label="Move this file to its own window">'+icon(WIN_IC)+'</button>':'');
   if(el._tabs!==html){el.innerHTML=html;el._tabs=html}
   /* with many files the row is wider than its place: the tab on screen is brought into view */
-  if(show&&(el._cur!==curTab||changed)){el._cur=curTab;const on=el.querySelector('.dt.on');
-    if(on){const r=el.getBoundingClientRect(),b=on.getBoundingClientRect(),rtl=getComputedStyle(el).direction==='rtl',pad=[...el.querySelectorAll('.plus')].reduce((n,x)=>n+x.offsetWidth,4);
-      const lo=r.left+(rtl?pad:0),hi=r.right-(rtl?0:pad);if(b.left<lo)el.scrollLeft-=lo-b.left;else if(b.right>hi)el.scrollLeft+=b.right-hi}}
+  if(show&&(el._cur!==curTab||changed)){el._cur=curTab;showActiveTab()}
   // Opening a new document already reads the new dimensions in fitScale().
   if(changed&&curTab&&V.src===curTab.f)relayout();
 }
@@ -2493,7 +2572,7 @@ async function closeTab(t,o){
   if(standbyPdf&&standbyPdf.f===t.f)disposeStandby();
   if(t===curTab)viewer._key=null;else if(t.snap)releasePictures(t.snap.picture);
   if(T)inv('pdf_forget',{key:t.k}).catch(()=>{});
-  dropSpare(t.f);
+  dropSpare(t.f);if(T&&t.f._path)inv('file_closed',{path:t.f._path}).catch(()=>{});
   /* the engine's working copy after page edits (unsaved edits are kept in the markup store) */
   const wp=t===curTab?V.workPath:t.snap&&t.snap.wp;
   if(t===curTab){if(!discard)await flushDraft();TABS.splice(i,1);const nx=TABS[i]||TABS[i-1];curTab=null;if(T&&wp)inv('drop_made',{path:wp}).catch(()=>{});if(nx)await openTab(nx.f);else{closeDoc();renderTabs()}}
@@ -2870,14 +2949,18 @@ $('#qtools').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;if(b.
 /* settings menu: language, license, shortcuts */
 $('#bSet').onclick=e=>{const b=e.currentTarget;if(!$('#pop').hidden){hidePop();return}
   showPop(b,'<button data-act="lang"><b>'+(LANG==='ar'?'English':'العربية')+'</b><small>Language · اللغة</small></button><button data-set="lic"><b>License and updates</b><small>Trial, license key, version</small></button>'+(TOUCH?'':'<button data-set="keys"><b>Keyboard shortcuts</b><small>Press ? any time</small></button>')+'');
-  const p=$('#pop'),r=b.getBoundingClientRect();p.style.left=Math.max(6,Math.min(r.right-p.offsetWidth,innerWidth-p.offsetWidth-6))+'px'};
+};
 $('#pop').addEventListener('click',e=>{const b=e.target.closest('[data-set]');if(!b)return;hidePop();if(b.dataset.set==='lic'){licUI();$('#dLic').showModal()}else $('#dHelp').showModal()});
 /* closing Tools stops a Text from scan run (that run only); other runs finish and show their result */
 $('#tools').addEventListener('close',()=>{if(tJob&&tJob.tt==='ocr')tJob.stop=true;clearOcrOutput();ocrImage=null});
-const srcBytes=async f=>f._path?new Uint8Array(await inv('read_file',{path:f._path})):new Uint8Array(await f.arrayBuffer());
+const srcBytes=async(f,open)=>f._path?new Uint8Array(await inv('read_file',open?{path:f._path,open:true}:{path:f._path})):new Uint8Array(await f.arrayBuffer());
 /* The working copy on screen: changed bytes (pdf-lib edits), the copy the engine made after page
    edits, or the file itself. */
-const workBytes=async()=>V.rotBytes||(V.workPath?new Uint8Array(await inv('read_file',{path:V.workPath})):await srcBytes(V.src));
+/* the open document's bytes: always the version on screen, never what replaced it on disk */
+const workBytes=async()=>{await useSpare();
+  if(V.rotBytes)return V.rotBytes;
+  if(V.workPath)return new Uint8Array(await inv('read_file',{path:V.workPath}));
+  return V.src._path?new Uint8Array(await inv('read_file',{path:V.src._path,cur:true})):srcBytes(V.src)};
 /* Only page edits made by the engine and nothing else: its copy is saved as it is. (Not a copy
    that markup was taken out of: that markup would still be in its bytes.) */
 const pagesOnly=()=>!!V.workPath&&!V.taken&&!V.ann.length&&!V.cal.def&&!Object.keys(V.cal.pages||{}).length&&!(typeof formDirty==='function'&&formDirty());
@@ -3278,8 +3361,10 @@ const AR={
 // toasts and messages
 'Opening…':'جارٍ الفتح…','Saving…':'جارٍ الحفظ…','Saved':'تم الحفظ','Saved with your markup':'تم الحفظ مع تعليقاتك','Open copy':'فتح النسخة','Save cancelled':'أُلغي الحفظ','Could not save the file':'تعذّر حفظ الملف','Copied':'تم النسخ','No text to copy':'لا يوجد نص للنسخ','Nothing to export':'لا يوجد ما يمكن تصديره','Click on the page to place it':'انقر على الصفحة لوضعه','That image looks empty':'تبدو هذه الصورة فارغة','Could not read that image':'تعذّر قراءة هذه الصورة','Could not draw markup':'تعذّر رسم التعليق','Could not keep markup between sessions (storage full)':'تعذّر حفظ التعليقات بين الجلسات (التخزين ممتلئ)','Storage is full — remove a saved stamp':'التخزين ممتلئ — احذف ختماً محفوظاً','Could not prepare the pages for printing.':'تعذّر تجهيز الصفحات للطباعة.','Export the markup list to a spreadsheet that opens in Excel.':'تصدير قائمة التعليقات إلى جدول بيانات يُفتح في Excel.','CSV spreadsheet':'جدول CSV','ZIP archive':'أرشيف ZIP',
 'Copy':'نسخ','Export':'تصدير','All markup':'كل التعليقات','Notes and callouts':'الملاحظات والتعليقات','Shapes and pen':'الأشكال والقلم','Stamps and signatures':'الأختام والتواقيع','Measure and count':'القياس والعدّ','Notes':'الملاحظات','Sort':'ترتيب','Filter':'تصفية',
+'REVIEWED':'تمت المراجعة','REVISE & RESUBMIT':'يُعدّل ويُعاد تقديمه',
+'Custom stamp text':'نص الختم المخصص','Place custom stamp':'إدراج الختم المخصص','+ Upload stamp image…':'+ رفع صورة ختم…',
 'APPROVED AS NOTED':'معتمد مع الملاحظات','APPROVED':'معتمد','REJECTED':'مرفوض','FOR CONSTRUCTION':'للتنفيذ','FOR INFORMATION':'للعلم','DRAFT':'مسودة','VOID':'ملغى','REVISE':'يُعدَّل',
-'Scale not set yet':'لم يُضبط المقياس بعد','Move this file to its own window (or drag its tab out)':'نقل هذا الملف إلى نافذة مستقلة (أو اسحب تبويبه إلى الخارج)','Move this file to its own window':'نقل هذا الملف إلى نافذة مستقلة','Move to its own window':'نقل إلى نافذة مستقلة','Save this file on the computer first. Then it can have its own window.':'احفظ هذا الملف على الحاسوب أولًا، ثم يمكن فتحه في نافذة مستقلة.','Colour':'اللون','Changes the selected mark':'يغيّر العلامة المحددة','Size of new marks':'حجم العلامات الجديدة','Size (number) of new marks, or of the selected mark':'الحجم (رقم) للعلامات الجديدة أو للعلامة المحددة','Waiting for your payment… Rasm activates itself when it arrives.':'بانتظار الدفع… سيفعّل Rasm نفسه تلقائياً عند وصوله.','Already have a key? Paste it here (PDFL-…)':'لديك مفتاح؟ الصقه هنا (PDFL-…)','It takes a few seconds and keeps your settings.':'يستغرق ثوانٍ قليلة ولا يؤثر على إعداداتك.','Later':'لاحقاً','Skip this version':'تخطّي هذا الإصدار','Close':'إغلاق','Close (Ctrl+W)':'إغلاق (Ctrl+W)','Open another PDF (Ctrl+O)':'فتح ملف PDF آخر (Ctrl+O)','Open another PDF':'فتح ملف PDF آخر'
+'Scale not set yet':'لم يُضبط المقياس بعد','Move this file to its own window (or drag its tab out)':'نقل هذا الملف إلى نافذة مستقلة (أو اسحب تبويبه إلى الخارج)','Move this file to its own window':'نقل هذا الملف إلى نافذة مستقلة','This file was changed outside Rasm. This tab still shows the version you opened.':'تغيّر هذا الملف خارج رسم. ما زال هذا التبويب يعرض النسخة التي فتحتها.','Move to its own window':'نقل إلى نافذة مستقلة','Save this file on the computer first. Then it can have its own window.':'احفظ هذا الملف على الحاسوب أولًا، ثم يمكن فتحه في نافذة مستقلة.','Colour':'اللون','Changes the selected mark':'يغيّر العلامة المحددة','Size of new marks':'حجم العلامات الجديدة','Size (number) of new marks, or of the selected mark':'الحجم (رقم) للعلامات الجديدة أو للعلامة المحددة','Waiting for your payment… Rasm activates itself when it arrives.':'بانتظار الدفع… سيفعّل Rasm نفسه تلقائياً عند وصوله.','Already have a key? Paste it here (PDFL-…)':'لديك مفتاح؟ الصقه هنا (PDFL-…)','It takes a few seconds and keeps your settings.':'يستغرق ثوانٍ قليلة ولا يؤثر على إعداداتك.','Later':'لاحقاً','Skip this version':'تخطّي هذا الإصدار','Close':'إغلاق','Close (Ctrl+W)':'إغلاق (Ctrl+W)','Open another PDF (Ctrl+O)':'فتح ملف PDF آخر (Ctrl+O)','Open another PDF':'فتح ملف PDF آخر'
 };
 const ARP=[
  [/^(\d+) pages in this document$/,'$1 صفحة في هذا المستند'],
@@ -3360,6 +3445,6 @@ function applyLang(l){
   document.documentElement.lang=LANG;document.documentElement.dir=LANG==='ar'?'rtl':'ltr';
   if(LANG==='ar'){trTree(document.body);if(!trObs){trObs=new MutationObserver(ms=>{for(const m of ms){if(m.type==='childList')m.addedNodes.forEach(trTree);else if(m.type==='characterData')trText(m.target);else if(m.type==='attributes')trAttrs(m.target)}});trObs.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['title','placeholder']})}}
   else{if(trObs){trObs.disconnect();trObs=null}trMap.forEach((o,n)=>{if(n.isConnected&&n.data===o.ar)n.data=o.en});trMap.clear();trEl.forEach(e=>{for(const a in e.__en||{})if(e.getAttribute(a)===e.__en[a].ar)e.setAttribute(a,e.__en[a].en);e.__en=null});trEl.clear()}
-  setTimeout(()=>{try{relayout()}catch(e){}},50)}
+  setTimeout(()=>{try{relayout();showActiveTab()}catch(e){}},50)}
 try{applyLang(localStorage.pl_lang||((navigator.language||'').toLowerCase().startsWith('ar')?'ar':'en'))}catch(e){}
 

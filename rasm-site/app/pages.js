@@ -243,6 +243,7 @@ async function pageEditEngine(op, total, keep) {
   if (!modelApply(m, op)) return false;
   const how = await engineEdits(total);
   if (!how) return false;
+  await useSpare();
   const [[out, n]] = await inv('pdf_make', { jobs: [modelJob(m, V.workPath || (V.src._path || null), V.src.name)] });
   if (op.k === 'ins') op.count = n - total;
   await reopenPath(out, keep);
