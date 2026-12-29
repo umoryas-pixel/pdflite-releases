@@ -226,6 +226,7 @@ licUI();setInterval(licUI,6e5);addEventListener('focus',licUI);
 setTimeout(()=>{if(licStatus().state!=='licensed'){if(localStorage.pl_dev)licCheck();if(+localStorage.pl_wait>Date.now()-864e5&&!actTimer)startWait()}},4000);
 addEventListener('focus',()=>{if(+localStorage.pl_wait>Date.now()-864e5&&licStatus().state!=='licensed')licCheck()});
 const NEWS={
+  '1.0.23':['Selected text and search matches stay visible after zooming, resizing the window or changing the view.','Arabic text is copied with its letters in the right order in more files.','Selecting, copying, highlighting and finding text now land exactly on the words of turned and cropped pages, such as drawing sheets.','Dragging over a page that has no text says so and offers to read it (OCR).'],
   '1.0.22':['Safer saving: if the open file is replaced on disk, your marks and page changes always go with the version you see.','Menus fit small windows, and ready-made stamps print in the language shown in the menu.'],
   '1.0.21':['Going back to an open file works even if the file was deleted meanwhile, such as an e-mail attachment.','With many files open, the tab on screen and the buttons beside the tabs stay in view.'],
   '1.0.20':['Each open file can have its own window again: press the button beside the tabs, right-click a tab, or drag the tab out.'],
@@ -262,6 +263,7 @@ const NEWS={
    and a missing or damaged record say nothing. The record (rasm_ack) is its own, apart from the
    trial; the full notes are under Settings, Release notes. */
 const NEWS_AR={
+  '1.0.23':['يبقى لون التحديد ونتائج البحث ظاهرًا بعد التكبير والتصغير وتغيير حجم النافذة أو طريقة العرض.','يُنسخ النص العربي بترتيب حروفه الصحيح في ملفات أكثر.','صار تحديد النص ونسخه وتظليله والبحث فيه يقع على الكلمات تمامًا في الصفحات المُدارة والمقصوصة، كلوحات المخططات.','إذا سحبت على صفحة لا نص فيها نبّهك رسم إلى ذلك وعرض استخراج النص (OCR).'],
   '1.0.22':['حفظ أكثر أمانًا: إذا استُبدل الملف المفتوح على القرص، تبقى تعليقاتك وتغييرات الصفحات مع النسخة التي تراها.','لا تخرج القوائم عن النوافذ الصغيرة، وتُطبع الأختام الجاهزة باللغة الظاهرة في القائمة.'],
   '1.0.21':['تعود إلى أي ملف مفتوح حتى إن حُذف من مكانه في هذه الأثناء، كمرفقات البريد.','يبقى تبويب الملف المعروض وزرّا الإضافة والنافذة المستقلة ظاهرة مهما كثرت الملفات.'],
   '1.0.20':['عاد بإمكانك فتح كل ملف في نافذة مستقلة: اضغط الزر المجاور للتبويبات، أو انقر التبويب بالزر الأيمن، أو اسحبه إلى الخارج.'],
@@ -1137,7 +1139,9 @@ function paintPage(n){
   const W=pageW(n),pc=v=>(+v.toFixed(4))+'%',box=(l,b,r,t,c)=>'<i class="'+c+'" style="left:'+pc(l/W*100)+';top:'+pc((H-t)/H*100)+';width:'+pc((r-l)/W*100)+';height:'+pc((t-b)/H*100)+'"></i>';
   V.hits.forEach((x,i)=>{if(x[0]===n-1)h+=box(x[1],x[2],x[3],x[4],i===V.hi?'hit cur':'hit')});
   selLines(n).forEach(g=>h+=box(g.l,g.b,g.r,g.t,'sel'));
-  d.firstChild.innerHTML=h;
+  /* not d.firstChild: a page drawn again (zoom, window size, search bar, another tab) keeps its old
+     picture in front of the overlay, and what was painted "into" the picture never showed */
+  d.querySelector('.ov').innerHTML=h;
 }
 function paintAll(){const set=new Set(V.hits.map(x=>x[0]+1));if(V.sel)set.add(V.sel.n);set.forEach(paintPage)}
 function selLines(n){
@@ -1149,7 +1153,7 @@ function selLines(n){
     if(ws(c))continue;
     const mid=(c[2]+c[4])/2;
     /* join ANY existing line whose band holds this character (text order may jump between cells) */
-    let g=null;for(const L of lines)if(mid>L.ref[0]&&mid<L.ref[1]){g=L;break}
+    let g=null;for(const L of lines){const m=(L.ref[0]+L.ref[1])/2;if(mid>L.ref[0]&&mid<L.ref[1]||m>c[2]&&m<c[4]){g=L;break}}
     if(g)g.cs.push(c);else lines.push({ref:[c[2],c[4]],cs:[c]})}
   const out=[];
   for(const L of lines){
@@ -1179,11 +1183,19 @@ function fixRtl(ch){
   let out=null;
   for(let i=0;i<ch.length;){
     if(!ar(ch[i])){i++;continue}
-    let j=i+1,last=i;
-    while(j<ch.length&&(ar(ch[j])||gl(ch[j]))&&Math.abs((ch[j][2]+ch[j][4])-(ch[last][2]+ch[last][4]))<(ch[last][4]-ch[last][2])*1.2){if(ar(ch[j]))last=j;j++}
-    const run=ch.slice(i,last+1).filter(ar);let inc=0,dec=0;
-    for(let k=1;k<run.length;k++){if(run[k][1]>run[k-1][1]+.01)inc++;else if(run[k][1]<run[k-1][1]-.01)dec++}
-    if(inc>dec&&inc>0){out=out||ch.slice();const seg=out.slice(i,last+1).reverse();out.splice(i,last+1-i,...seg)}
+    let j=i+1,last=i,H=ch[i][4]-ch[i][2];
+    /* the same line: by the tallest letter so far, as some fonts give each letter a box of its own
+       height (a low ر beside a tall ط) */
+    while(j<ch.length&&(ar(ch[j])||gl(ch[j]))&&Math.abs((ch[j][2]+ch[j][4])-(ch[last][2]+ch[last][4]))<Math.max(H,ch[j][4]-ch[j][2])*1.5){if(ar(ch[j])){last=j;H=Math.max(H,ch[j][4]-ch[j][2])}j++}
+    /* each word by itself: PDFs made by browsers and Office keep some words of a line backwards
+       and the next ones not. Then the words, when they too run left to right. */
+    const words=[],seg=ch.slice(i,last+1),mid=w=>{const a=w.c.filter(ar);return a.reduce((t,c)=>t+c[1]+c[3],0)/a.length};let was=false;
+    for(const c of seg){const sp=c[0]===' ';if(!words.length||sp!==words[words.length-1].sp)words.push({sp,c:[]});words[words.length-1].c.push(c)}
+    const dir=x=>{let inc=0,dec=0;for(let k=1;k<x.length;k++){if(x[k]>x[k-1]+.01)inc++;else if(x[k]<x[k-1]-.01)dec++}return inc>dec};
+    for(const w of words)if(!w.sp&&dir(w.c.filter(ar).map(c=>c[1]))){w.c.reverse();was=true}
+    const real=words.filter(w=>!w.sp&&w.c.some(ar));
+    if(real.length>1&&dir(real.map(mid))){words.reverse();was=true}
+    if(was){out=out||ch.slice();const o=words.flatMap(w=>w.c);out.splice(i,o.length,...o)}
     i=last+1}
   return out||ch}
 const pendingText=new Map();
@@ -1197,8 +1209,12 @@ async function pageText(n){
   try{return await task}finally{if(pendingText.get(n)===e)pendingText.delete(n)}
 }
 async function readPageText(n,doc){if(V.cache.has(n))return V.cache.get(n);
-  let r=[];if(V.native){try{r=await inv('pdf_text',{page:n-1})}catch(e){r=[]}}
+  let r=[],bad=false;
+  /* a read that failed is not "a page without text": it is tried once more, and never remembered,
+     or nothing on this page could be selected until the file is opened again */
+  if(V.native)for(let k=0;k<2;k++){try{r=await inv('pdf_text',{page:n-1})||[];bad=false;break}catch(e){r=[];bad=true;if(doc!==V.doc)return []}}
   if(doc!==V.doc)return [];
+  if(bad&&!ocrPage(n)){r._err=1;return r}
   /* text read by OCR replaces the page's own text: the user asked for it, and a scan's hidden
      text layer is often wrong (a scanner's poor OCR, fonts without a Unicode map) */
   const o=ocrPage(n);r=o?ocrChars(o):fixRtl(readingOrder(r));V.cache.set(n,r);return r}
@@ -2001,6 +2017,13 @@ const txtTok=n=>{TXG.waitingPage=n||0;return {gen:TXG.gen,doc:V.doc,src:V.src,to
 const txtLive=t=>!!V.doc&&t.gen===TXG.gen&&t.doc===V.doc&&t.src===V.src&&t.tool===V.tool;
 /* where the pointer is now (pressed) or was let go (released), in page n's units */
 const txtPt=(n,p)=>{if(!TXG.down&&n===TXG.waitingPage&&TXG.released)return TXG.released;const d=pages()[n-1];if(!d)return p;return ptOf(TXG.down?{clientX:TXG.x,clientY:TXG.y}:{clientX:TXG.ux,clientY:TXG.uy},d,n)};
+/* dragging over a page whose words are only a picture (a scan, a drawing with letters made of lines)
+   selected nothing and said nothing: say why once for each document, with the tool that reads it */
+const NOTEXT={ask:null,said:new WeakSet()};
+function noTextHint(x,y){const a=NOTEXT.ask;NOTEXT.ask=null;
+  if(!a||a.doc!==V.doc||V.tool!=='select'||Math.hypot(x-a.x,y-a.y)<25||NOTEXT.said.has(V.doc))return;
+  NOTEXT.said.add(V.doc);const ar=LANG==='ar';
+  toast(ar?'لا نص في هذه الصفحة لتحديده، فهي صورة أو رسم.':'This page has no text to select: it is a picture or a drawing.',7000,licLocked?undefined:{label:ar?'استخراج النص (OCR)':'Read text (OCR)',fn:()=>showTools('ocr')})}
 async function hlDown(n,p){
   if(V.native){const t=txtTok(n),ch=await pageText(n);
     if(!txtLive(t))return;
@@ -2312,7 +2335,7 @@ viewer.addEventListener('mousedown',async e=>{
     if(!V.native&&!(d&&ocrPage(n)))return;
     if(!d){clearSel();return}
     /* the press point is taken now, in page units: the page can move while its text is read */
-    const p0=ptOf(e,d,n),tk=txtTok(n),ch=await pageText(n);if(!txtLive(tk))return;if(!ch.length){clearSel();return}
+    const p0=ptOf(e,d,n),tk=txtTok(n),ch=await pageText(n);if(!txtLive(tk))return;if(!ch.length){clearSel();NOTEXT.ask=ch._err?null:{n,doc:V.doc,x:e.clientX,y:e.clientY};if(!TXG.down)noTextHint(TXG.ux,TXG.uy);return}
     const i=nearest(ch,p0),old=V.sel&&V.sel.n;V.sel={n,a:i,b:nearest(ch,txtPt(n,p0)),drag:TXG.down};
     if(old&&old!==n)paintPage(old);paintPage(n);e.preventDefault();return;
   }
@@ -2439,6 +2462,7 @@ window.addEventListener('mousemove',e=>{
 });
 window.addEventListener('mouseup',e=>{
   if(V.sel){const h=V.sel.hl;V.sel.drag=false;if(h)commitHlText()}
+  if(NOTEXT.ask&&e.button===0)noTextHint(e.clientX,e.clientY);
   const D=V.draft;
   if(D&&D.kind!=='area'&&D.pts.length===1&&Math.hypot(e.clientX-D.sx,e.clientY-D.sy)>8){D.pts.push(D.cur);finishMeas()}
   const o=V.op;if(!o)return;V.op=null;

@@ -89,7 +89,7 @@ function teApply(n, ch) {
   const _rd = readPageText;
   readPageText = async function (n, doc) {
     const r = await _rd.apply(this, arguments);
-    if (doc !== V.doc || !Array.isArray(r)) return r;
+    if (doc !== V.doc || !Array.isArray(r) || r._err) return r;
     if (r._te !== undefined && r._te === teSig(n)) return r;
     const o = teApply(n, r); V.cache.set(n, o); return o;
   };
