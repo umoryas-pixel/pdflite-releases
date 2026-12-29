@@ -25,3 +25,4 @@ Rasm_1.0.18_x64-setup.exe
 Rasm_1.0.20_x64-setup.exe
 Rasm_1.0.21_x64-setup.exe
 Rasm_1.0.22_x64-setup.exe
+Rasm_1.0.23_x64-setup.exe
